@@ -25,6 +25,14 @@ node install.ts --check                                        # exits 2 if any 
 
 Re-running is safe. Anything already at a target that is not the right link is moved — never deleted — into `~/.local/share/agent-skills-backup-<timestamp>/`. Use `--dry-run` to preview and `--home <dir>` to install somewhere else.
 
+## Automatic Sync (macOS)
+
+```sh
+node sync.ts install-agent --config ~/private-work/agent-tools.json --extra-repo ~/private-work
+```
+
+Every 30 minutes (`--interval <seconds>`) a LaunchAgent fast-forwards this checkout and each `--extra-repo`, then runs `install.ts` to link anything new. A repo that is dirty or not on its default branch is skipped untouched. Logs go to `~/Library/Logs/agent-skills-sync.log`; `node sync.ts status`, `print-plist`, `uninstall-agent` and a one-off `node sync.ts --dry-run` are also available.
+
 ## Private config
 
 Skills read their personal settings from `~/.config/agent-tools.json` (or the file named by `AGENT_TOOLS_CONFIG`) and fall back to generic defaults. [agent-tools.example.json](agent-tools.example.json) shows every key with placeholder values. Keep your real copy in a private folder and point `install.ts --config` at it.
