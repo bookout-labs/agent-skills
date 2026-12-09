@@ -7,140 +7,263 @@
 <title>Command Board</title>
 <link rel="icon" href="data:,">
 <style>
+/* Tokens match Progress Board: warm paper under white sheets in Light, obsidian under slate in Dark. */
 :root {
-  color-scheme: light;
-  --bg:#f4f5f7; --card:#ffffff; --sunk:#eef0f3; --ink:#14171c; --muted:#4b5361; --line:#d3d8df;
-  --accent:#1f4fd1; --on-accent:#ffffff; --ok:#17663a; --warn:#8a4b06; --bad:#b42318; --focus:#1f4fd1;
-  --radius:12px; --shadow:0 1px 2px #14171c14;
+  color-scheme:light;
+  --bg:light-dark(#f5f5f2,#090a0c); --card:light-dark(#ffffff,#101216);
+  --soft:light-dark(#f3f3f0,#16191e); --sunk:light-dark(#eae9e4,#1c2027);
+  --line:light-dark(#e7e6e1,#1f232a); --line-strong:light-dark(#cfcec7,#343a45); --field-line:light-dark(#8a8e97,#646c7a);
+  --ink:light-dark(#111318,#eef0f3); --muted:light-dark(#454a55,#b4bac5); --quiet:light-dark(#5b616d,#939ba9);
+  --accent:light-dark(#2159d6,#5b9cff); --on-accent:light-dark(#ffffff,#06122b); --focus:var(--accent);
+  --green:light-dark(#15693a,#3dd68c); --orange:light-dark(#9a4a06,#fbbf24); --red:light-dark(#b42318,#f87171); --violet:light-dark(#6541c2,#a78bfa);
+  --on-amber:light-dark(#ffffff,#211503);
+  /* Status tints are fixed colours rather than color-mix, so a contrast audit reads the surface the text really sits on. */
+  --green-soft:light-dark(#e8f0eb,#152a24); --orange-soft:light-dark(#f6efe9,#252217); --red-soft:light-dark(#f8ebea,#2c1d21);
+  --blue-soft:light-dark(#ebf0fb,#1b2537); --violet-soft:light-dark(#f1eefa,#252336);
+  --radius:14px; --pill:999px; --ease:cubic-bezier(.2,.8,.2,1);
+  --shadow-sm:0 0 0 1px var(--line),0 1px 2px light-dark(#1113180a,#00000033);
+  --shadow-hero:0 0 0 1px var(--line),0 1px 2px light-dark(#1113180d,#00000040),0 14px 32px -22px light-dark(#11131838,#000000cc);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --bg:#0e1116; --card:#161a21; --sunk:#1e232c; --ink:#e8ebf0; --muted:#a6afbd; --line:#2f3642;
-    --accent:#8fb3ff; --on-accent:#0a1530; --ok:#6fdc9a; --warn:#f5c266; --bad:#ff9b8f; --focus:#8fb3ff; --shadow:none;
-  }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg:#0e1116; --card:#161a21; --sunk:#1e232c; --ink:#e8ebf0; --muted:#a6afbd; --line:#2f3642;
-  --accent:#8fb3ff; --on-accent:#0a1530; --ok:#6fdc9a; --warn:#f5c266; --bad:#ff9b8f; --focus:#8fb3ff; --shadow:none;
-}
+:root[data-theme="dark"] { color-scheme:dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme:dark; } }
 * { box-sizing:border-box; }
+[hidden] { display:none !important; }
 html { -webkit-text-size-adjust:100%; }
-body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; overflow-wrap:anywhere; }
-h1,h2,h3,p,ul { margin:0; }
-ul { padding:0; list-style:none; }
-a { color:var(--accent); }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; overflow-wrap:anywhere; }
+h1,h2,h3,p,ul,ol { margin:0; }
+ul,ol { padding:0; list-style:none; }
 button,textarea { font:inherit; color:inherit; }
+button { cursor:pointer; -webkit-tap-highlight-color:transparent; }
 :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 .muted { color:var(--muted); }
-.wrap { width:100%; max-width:1120px; margin:0 auto; padding:0 16px; }
+.wrap { width:100%; max-width:1200px; margin:0 auto; padding:0 16px; }
+.sprite { position:absolute; width:0; height:0; }
+.ico { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
+.sheet { min-width:0; border-radius:var(--radius); background:var(--card); box-shadow:var(--shadow-sm); }
+.chip { flex:none; padding:2px 8px; border-radius:7px; background:var(--sunk); color:var(--muted); font-size:12px; font-weight:600; line-height:1.5; }
+.section-title,.viewer-bar span { color:var(--quiet); font-size:12px; font-weight:650; letter-spacing:.08em; text-transform:uppercase; }
+.quiet-link { display:inline-flex; align-items:center; gap:5px; min-height:44px; color:var(--muted); font-size:14px; font-weight:600; text-decoration:none; }
+.quiet-link .ico { width:14px; height:14px; }
 
-.top { background:var(--card); border-bottom:1px solid var(--line); padding:calc(12px + env(safe-area-inset-top)) 0 0; }
-.bar { display:flex; align-items:center; gap:8px; }
-.bar h1 { flex:1; min-width:0; font-size:20px; line-height:1.2; }
-.control { min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); font-weight:600; cursor:pointer; }
-.control:hover { background:var(--sunk); }
-.overall { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:4px 14px; margin-top:12px; }
-.overall .pct { font-size:34px; font-weight:750; line-height:1; font-variant-numeric:tabular-nums; }
-.overall .meter { align-self:end; }
-.overall p { grid-column:2; font-size:14px; }
-.meter { height:10px; border-radius:99px; background:var(--sunk); border:1px solid var(--line); overflow:hidden; }
-.meter > span { display:block; height:100%; width:0; background:var(--accent); border-radius:99px; }
-.pills { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
-.pill { display:inline-flex; align-items:center; gap:6px; min-height:30px; padding:2px 10px; border:1px solid var(--line); border-radius:99px; background:var(--sunk); font-size:14px; font-weight:600; }
-.dot { width:8px; height:8px; border-radius:50%; background:var(--ok); flex:none; }
-.pill.off .dot { background:var(--bad); }
-.pill .state { color:var(--muted); font-weight:500; }
-.pill.off .state { color:var(--bad); }
-.spend { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; gap:2px 12px; margin:12px 0 14px; padding:10px 14px; border:1px solid var(--line); border-radius:var(--radius); background:var(--sunk); }
-.spend-label { font-size:13px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
-.spend-total { grid-row:span 2; font-size:24px; font-weight:750; line-height:1.1; font-variant-numeric:tabular-nums; text-align:right; }
-.spend-split { font-size:14px; color:var(--muted); font-variant-numeric:tabular-nums; }
-.spend-note { grid-column:1 / -1; font-size:13px; color:var(--muted); }
+/* Header: title and two quiet tools, then one lifted sheet for progress, lanes and spend. */
+.top { padding:calc(8px + env(safe-area-inset-top)) 0 14px; }
+.bar { display:flex; align-items:center; gap:2px; min-height:44px; margin-right:-10px; }
+.bar h1 { flex:1; min-width:0; overflow:hidden; font-size:17px; font-weight:650; letter-spacing:-.015em; line-height:1.2; text-overflow:ellipsis; white-space:nowrap; }
+.control { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-width:44px; min-height:44px; padding:0 10px; border:0; border-radius:10px; background:transparent; color:var(--muted); font-size:14px; font-weight:550; white-space:nowrap; }
+.control .ico { width:18px; height:18px; }
+.control:active { background:var(--sunk); color:var(--ink); }
+.control.spin .ico { animation:spin .6s var(--ease); }
+.control-label { display:none; }
+#theme[data-next="dark"] .to-light,#theme[data-next="light"] .to-dark { display:none; }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+.hero { display:grid; gap:14px; margin-top:6px; padding:16px; border-radius:16px; background:var(--card); box-shadow:var(--shadow-hero); }
+.overall { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:14px 16px; }
+.ring { position:relative; display:grid; place-items:center; width:84px; aspect-ratio:1; color:var(--accent); }
+.ring.done { color:var(--green); }
+.ring svg { grid-area:1/1; width:100%; height:100%; transform:rotate(-90deg); }
+.ring circle { fill:none; stroke-width:8; }
+.ring-track { stroke:var(--sunk); }
+.ring-arc { stroke:currentColor; transition:stroke-dasharray .6s var(--ease); }
+.ring.empty .ring-arc { display:none; }
+.ring-value { grid-area:1/1; color:var(--ink); font-size:25px; font-weight:650; letter-spacing:-.04em; line-height:1; font-variant-numeric:tabular-nums; }
+.ring-value small,.lane-pct small { margin-left:1px; color:var(--muted); font-size:.5em; font-weight:650; letter-spacing:0; vertical-align:.55em; }
+/* The amber mark rides the rim only while a decision waits on the owner. */
+.ring-flag { position:absolute; top:-2px; right:-2px; display:grid; place-items:center; min-width:22px; height:22px; padding:0 6px; border-radius:var(--pill); background:var(--orange); box-shadow:0 0 0 3px var(--card); color:var(--on-amber); font-size:12px; font-weight:750; line-height:1; font-variant-numeric:tabular-nums; }
+#overall-meta { display:grid; gap:3px; min-width:0; font-size:14px; font-variant-numeric:tabular-nums; }
+#overall-meta strong { color:var(--ink); font-size:17px; font-weight:650; letter-spacing:-.015em; line-height:1.25; }
+.pills { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:6px; }
+.pill { display:inline-flex; align-items:center; gap:6px; max-width:100%; min-height:28px; padding:3px 10px 3px 9px; border-radius:var(--pill); background:var(--soft); box-shadow:inset 0 0 0 1px var(--line); font-size:13px; font-weight:600; }
+.dot { width:7px; height:7px; border-radius:50%; background:var(--green); flex:none; }
+.pill.off .dot { background:var(--red); }
+.pill .state { color:var(--muted); font-weight:500; font-variant-numeric:tabular-nums; }
+.pill.off .state { color:var(--red); }
+.spend { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; gap:2px 14px; padding-top:14px; border-top:1px solid var(--line); }
+.spend-label { color:var(--quiet); font-size:12px; font-weight:650; letter-spacing:.08em; text-transform:uppercase; }
+.spend-total { grid-row:span 2; align-self:center; font-size:26px; font-weight:650; letter-spacing:-.03em; line-height:1.1; font-variant-numeric:tabular-nums; text-align:right; }
+.spend-split { color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums; }
+.spend-note { grid-column:1 / -1; margin-top:2px; color:var(--quiet); font-size:12px; font-variant-numeric:tabular-nums; text-wrap:balance; }
+.spend-note span { white-space:nowrap; }
 .spend-note:empty { display:none; }
-.spend.quiet .spend-total { font-size:15px; font-weight:600; color:var(--muted); }
+.spend.quiet .spend-total { color:var(--muted); font-size:15px; font-weight:600; letter-spacing:0; }
 
-.tabs { position:sticky; top:0; z-index:2; background:var(--card); border-bottom:1px solid var(--line); }
-.tabs .wrap { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding-top:10px; }
-.tab { min-height:46px; padding:0 4px; border:0; border-bottom:3px solid transparent; background:none; color:var(--muted); font-weight:650; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap; }
-.tab[aria-selected="true"] { color:var(--ink); border-bottom-color:var(--accent); }
-.count { min-width:22px; padding:0 6px; border-radius:99px; background:var(--sunk); border:1px solid var(--line); color:var(--ink); font-size:13px; line-height:20px; font-variant-numeric:tabular-nums; }
-.tab[data-tab="inbox"] .count.hot { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+/* Tabs: text on one rule, the selected one underlined in ink. The count turns amber only while a decision waits. */
+.tabs { position:sticky; top:0; z-index:2; background:var(--bg); box-shadow:inset 0 -1px 0 var(--line); }
+.tabs .wrap { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.tab { position:relative; display:flex; align-items:center; justify-content:center; gap:7px; min-height:48px; padding:0 6px; border:0; background:none; color:var(--quiet); font-weight:600; white-space:nowrap; }
+.tab[aria-selected="true"] { color:var(--ink); }
+.tab[aria-selected="true"]::after { content:""; position:absolute; left:14px; right:14px; bottom:0; height:2px; border-radius:2px 2px 0 0; background:var(--ink); }
+.tab:focus-visible { outline-offset:-3px; }
+.count { display:inline-grid; place-items:center; min-width:20px; height:20px; padding:0 6px; border-radius:var(--pill); background:var(--sunk); color:var(--muted); font-size:12px; font-weight:650; font-variant-numeric:tabular-nums; }
+.tab[data-tab="inbox"] .count.hot { background:var(--orange); color:var(--on-amber); }
 
-main.wrap { padding-top:16px; padding-bottom:calc(32px + env(safe-area-inset-bottom)); }
-.notice { margin-bottom:12px; padding:12px 14px; border:1px solid var(--bad); border-radius:var(--radius); background:var(--card); color:var(--bad); font-weight:600; }
-.grid { display:grid; gap:12px; align-items:start; }
-.card { min-width:0; background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:14px; box-shadow:var(--shadow); display:grid; gap:10px; align-content:start; }
-.card h3 { font-size:17px; line-height:1.3; }
-.card-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.card-head .end { margin-left:auto; }
-.badge { display:inline-block; padding:1px 9px; border-radius:99px; border:1px solid var(--line); background:var(--sunk); color:var(--ink); font-size:13px; font-weight:700; }
-.facts { display:grid; gap:4px; font-size:15px; }
-.facts li { padding-left:14px; position:relative; color:var(--muted); }
-.facts li::before { content:""; position:absolute; left:2px; top:.62em; width:5px; height:5px; border-radius:50%; background:var(--muted); }
-.choices { display:flex; flex-wrap:wrap; gap:8px; }
-.choice { flex:1 1 140px; min-height:48px; padding:8px 14px; border:1px solid var(--accent); border-radius:10px; background:var(--card); color:var(--accent); font-weight:700; cursor:pointer; }
-.choice.primary { background:var(--accent); color:var(--on-accent); }
-.choice:disabled { cursor:progress; }
-.comment { display:grid; gap:4px; font-size:14px; font-weight:600; color:var(--muted); }
-.comment textarea { width:100%; min-height:44px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--sunk); color:var(--ink); font-size:16px; font-weight:400; resize:vertical; }
-.receipt { font-size:14px; font-weight:600; }
+main.wrap { padding-top:18px; padding-bottom:calc(40px + env(safe-area-inset-bottom)); }
+.notice { margin-bottom:14px; padding:12px 14px; border-radius:12px; background:var(--red-soft); color:var(--red); font-size:14px; font-weight:600; }
+.empty { display:grid; justify-items:center; gap:8px; padding:36px 16px; border-radius:var(--radius); background:var(--soft); color:var(--muted); text-align:center; }
+.empty .ico { width:22px; height:22px; color:var(--green); }
+
+/* Decisions: the one place the board asks for something, so it is the one place that is loud. */
+.asks { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr)); gap:14px; align-items:start; }
+.ask { display:grid; gap:12px; align-content:start; padding:18px; border-radius:16px; box-shadow:0 0 0 1px color-mix(in srgb,var(--orange) 42%,var(--line)),0 1px 2px light-dark(#1113180f,#00000059),0 16px 32px -22px color-mix(in srgb,var(--orange) 55%,transparent); }
+.ask.sent { box-shadow:0 0 0 1px color-mix(in srgb,var(--green) 42%,var(--line)),0 1px 2px light-dark(#1113180f,#00000059); }
+.ask-kind { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.cue { display:inline-flex; align-items:center; gap:9px; color:var(--orange); font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+.cue::before { content:""; width:8px; height:8px; margin-left:3px; border-radius:50%; background:currentColor; box-shadow:0 0 0 3px color-mix(in srgb,currentColor 24%,transparent); }
+.ask.sent .cue { color:var(--green); }
+.ask h3 { font-size:17px; font-weight:650; line-height:1.3; letter-spacing:-.014em; text-wrap:pretty; }
+.ask > .muted { line-height:1.5; }
+.facts { display:grid; gap:5px; color:var(--muted); font-size:14px; }
+.facts li { position:relative; padding-left:16px; }
+.facts li::before { content:""; position:absolute; left:3px; top:.62em; width:5px; height:5px; border-radius:50%; background:var(--line-strong); }
+.ask-links { display:flex; flex-wrap:wrap; gap:0 18px; margin:-8px 0; }
+.choices { display:grid; gap:8px; }
+.pick { position:relative; display:grid; }
+.choice { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px; width:100%; min-height:50px; padding:10px 14px; border:0; border-radius:12px; background:var(--soft); box-shadow:inset 0 0 0 1px var(--line-strong); color:var(--ink); font-size:16px; font-weight:600; line-height:1.3; text-align:left; transition:box-shadow .12s var(--ease),filter .12s var(--ease),transform .08s var(--ease); }
+.choice .ico { opacity:.7; }
+.choice:active { transform:scale(.99); }
+.choice.primary { background:var(--accent); box-shadow:none; color:var(--on-accent); }
+.choice:disabled { cursor:progress; opacity:.65; }
+.rec { position:absolute; top:-9px; right:12px; padding:0 8px; border-radius:var(--pill); background:var(--card); box-shadow:inset 0 0 0 1px var(--accent); color:var(--accent); font-size:11px; font-weight:700; letter-spacing:.05em; line-height:18px; text-transform:uppercase; pointer-events:none; }
+.comment { display:grid; gap:6px; color:var(--quiet); font-size:13px; font-weight:550; }
+.pick + .comment { margin-top:4px; }
+.comment textarea { display:block; width:100%; min-height:44px; max-height:40vh; padding:10px 12px; border:1px solid var(--field-line); border-radius:10px; background:var(--card); color:var(--ink); font-size:16px; font-weight:400; line-height:1.4; resize:vertical; field-sizing:content; transition:border-color .12s var(--ease),box-shadow .12s var(--ease),min-height .15s var(--ease); }
+.comment textarea:focus-visible { min-height:76px; outline:0; border-color:var(--focus); box-shadow:0 0 0 3px color-mix(in srgb,var(--focus) 28%,transparent); }
+.receipt { display:flex; align-items:flex-start; gap:8px; padding:11px 12px; border-radius:10px; background:var(--soft); color:var(--muted); font-size:14px; font-weight:600; line-height:1.35; }
 .receipt:empty { display:none; }
-.receipt.ok { color:var(--ok); }
-.receipt.err { color:var(--bad); }
-.receipt.busy { color:var(--muted); }
+.receipt .ico { width:18px; height:18px; }
+.receipt.ok { background:var(--green-soft); color:var(--green); }
+.receipt.err { background:var(--red-soft); color:var(--red); }
 
-.lane-top { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
-.lane-top h3 { flex:1; min-width:0; }
-.lane-pct { font-size:22px; font-weight:750; font-variant-numeric:tabular-nums; }
-.items { display:grid; gap:0; }
-.item { display:grid; gap:2px; padding:10px 0; border-top:1px solid var(--line); }
-.item-top { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
-.item-title { font-weight:650; flex:1 1 160px; min-width:0; }
-.meta { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:14px; color:var(--muted); }
-.eta { color:var(--muted); font-variant-numeric:tabular-nums; }
-.status { font-size:13px; font-weight:700; text-transform:capitalize; color:var(--muted); }
-.status.building { color:var(--accent); }
-.status.review { color:var(--warn); }
-.status.blocked,.status.offline { color:var(--bad); }
-.status.online,.status.done { color:var(--ok); }
-.section-title { font-size:15px; font-weight:700; color:var(--muted); margin:4px 0 8px; text-transform:uppercase; letter-spacing:.04em; }
-.digest-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.digest-row .item-title { flex:1 1 180px; }
-.link-btn { display:inline-flex; align-items:center; min-height:44px; padding:0 12px; border:1px solid var(--line); border-radius:10px; color:var(--accent); background:var(--card); font-weight:650; text-decoration:none; cursor:pointer; }
-.viewer { width:100%; height:70vh; border:1px solid var(--line); border-radius:var(--radius); background:#ffffff; }
-.empty { padding:24px 14px; text-align:center; color:var(--muted); background:var(--card); border:1px dashed var(--line); border-radius:var(--radius); }
-.stack { display:grid; gap:20px; }
+/* Lanes: one sheet per lane, hairlines between its active work, the board link as a full-width foot. */
+.lanes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr)); gap:14px; }
+.lane { display:flex; flex-direction:column; gap:12px; padding:18px; }
+.lane > .muted { line-height:1.5; text-wrap:pretty; }
+.lane > .quiet-link { margin:auto -18px -18px; padding:0 18px; min-height:46px; justify-content:space-between; border-top:1px solid var(--line); border-radius:0 0 var(--radius) var(--radius); }
+.lane.offline { background:var(--soft); box-shadow:inset 0 0 0 1px var(--line-strong); }
+.lane-top,.item-top { display:flex; align-items:flex-start; gap:10px; }
+.lane-top h3 { flex:1; min-width:0; font-size:16px; font-weight:650; letter-spacing:-.01em; line-height:1.4; }
+.lane-progress { display:flex; align-items:center; gap:14px; }
+.lane-pct { font-size:30px; font-weight:650; letter-spacing:-.035em; line-height:1; font-variant-numeric:tabular-nums; }
+.meter { flex:1; height:6px; border-radius:var(--pill); background:var(--sunk); overflow:hidden; }
+.meter > span { display:block; height:100%; border-radius:var(--pill); background:var(--accent); }
+.lane-progress.done .meter > span { background:var(--green); }
+.meta { display:flex; flex-wrap:wrap; gap:2px 12px; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.eta { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.items { display:grid; border-top:1px solid var(--line); }
+.item { display:grid; gap:5px; padding:12px 0; }
+.item + .item { border-top:1px solid var(--line); }
+.item:last-child { padding-bottom:0; }
+.item-title { flex:1; min-width:0; font-weight:600; line-height:1.35; }
+.item p { font-size:14px; line-height:1.5; }
+.status { display:inline-flex; align-items:center; gap:6px; flex:none; padding:2px 9px 2px 8px; border-radius:var(--pill); background:var(--sunk); color:var(--muted); font-size:12px; font-weight:650; line-height:1.5; text-transform:capitalize; white-space:nowrap; }
+.status::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.status.building { background:var(--blue-soft); color:var(--accent); }
+.status.review { background:var(--violet-soft); color:var(--violet); }
+.status.blocked,.status.offline { background:var(--red-soft); color:var(--red); }
+.status.online,.status.done { background:var(--green-soft); color:var(--green); }
 
+/* Shipped: digests as rows with an inline viewer, then one timeline of what went live. */
+.stack { display:grid; gap:24px; }
+.group { display:grid; gap:10px; min-width:0; }
+.section-title { padding-left:2px; }
+.digest { padding:4px 8px 4px 16px; }
+.digest + .digest { border-top:1px solid var(--line); }
+.digest-row { display:flex; align-items:center; gap:4px; }
+.digest-main { flex:1; min-width:0; display:grid; gap:1px; padding:8px 0; }
+.link-btn { display:inline-flex; align-items:center; justify-content:center; gap:5px; flex:none; min-height:44px; padding:0 12px; border:0; border-radius:10px; background:transparent; color:var(--ink); font-size:14px; font-weight:600; text-decoration:none; white-space:nowrap; }
+a.link-btn { color:var(--muted); }
+.link-btn .ico { width:14px; height:14px; }
+.link-btn:active,.link-btn[aria-expanded="true"],.icon-btn:active { background:var(--sunk); }
+.viewer-frame { margin:4px 8px 12px 0; border-radius:12px; background:var(--soft); box-shadow:0 0 0 1px var(--line-strong); overflow:hidden; }
+.viewer-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:44px; padding-left:14px; border-bottom:1px solid var(--line-strong); }
+.icon-btn { display:inline-grid; place-items:center; width:44px; height:44px; border:0; border-radius:10px; background:transparent; color:var(--muted); }
+.viewer { display:block; width:100%; height:min(72vh,760px); border:0; background:#ffffff; }
+.feed { padding:4px 0; }
+.ship { position:relative; display:grid; gap:6px; padding:14px 16px 14px 40px; }
+.ship::before { content:""; position:absolute; left:17px; top:20px; width:7px; height:7px; border-radius:50%; background:var(--green); }
+.ship::after { content:""; position:absolute; left:20px; top:32px; bottom:-15px; width:1px; background:var(--line-strong); }
+.ship:last-child::after { display:none; }
+.ship-meta { display:flex; align-items:center; justify-content:space-between; gap:10px; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.ship-body { display:grid; gap:4px; }
+.ship h3 { font-size:15px; font-weight:500; line-height:1.4; letter-spacing:-.005em; text-wrap:pretty; }
+.ship p { font-size:14px; line-height:1.5; }
+
+@media (max-width:400px) {
+  .pills { gap:5px; }
+  .pill { gap:5px; padding:2px 8px 2px 7px; font-size:12px; }
+}
+@media (hover:hover) {
+  .control:hover,.link-btn:hover,.icon-btn:hover { background:var(--sunk); color:var(--ink); }
+  .tab:hover,.quiet-link:hover { color:var(--ink); }
+  .lane > .quiet-link:hover { background:var(--soft); }
+  .choice:hover { box-shadow:inset 0 0 0 1px var(--field-line); }
+  .choice.primary:hover { box-shadow:none; filter:brightness(1.08); }
+}
+@media (min-width:700px) {
+  .wrap { padding:0 24px; }
+  .bar { margin-right:-11px; }
+  .control { min-width:0; min-height:34px; padding:0 11px; }
+  .control .ico { width:16px; height:16px; }
+  .control-label { display:inline; }
+  .tabs .wrap { display:flex; gap:4px; }
+  .tab { padding:0 14px; }
+  .tab:first-child { margin-left:-14px; }
+}
 @media (min-width:900px) {
-  .bar h1 { font-size:24px; }
-  .tabs .wrap { grid-template-columns:repeat(3,minmax(0,180px)); }
-  .grid.two { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .grid.three { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .hero { grid-template-columns:minmax(0,1fr) minmax(260px,330px); align-items:center; gap:0 28px; padding:22px 26px; }
+  .overall { gap:10px 24px; }
+  .ring { grid-row:1 / span 2; width:104px; }
+  .ring-value { font-size:31px; }
+  #overall-meta { align-self:end; }
+  #overall-meta strong { font-size:20px; }
+  .pills { grid-column:2; align-self:start; }
+  .spend { grid-template-columns:minmax(0,1fr); align-self:stretch; align-content:center; gap:3px; padding:2px 0 2px 28px; border-top:0; border-left:1px solid var(--line); }
+  .spend-total { grid-row:auto; margin:2px 0 3px; font-size:30px; text-align:left; }
+  .ship { grid-template-columns:140px 96px minmax(0,1fr); align-items:baseline; gap:4px 16px; }
+  .ship-meta { display:contents; }
+  .ship-meta .chip { justify-self:start; }
+  .ship-body { max-width:86ch; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after { transition:none !important; animation:none !important; }
 }
 </style>
 </head>
 <body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16v.01"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+</svg>
 <header class="top">
   <div class="wrap">
     <div class="bar">
       <h1 id="title">Command Board</h1>
-      <button type="button" class="control" id="theme" aria-label="Switch theme">Dark</button>
-      <button type="button" class="control" id="refresh">Refresh</button>
+      <button type="button" class="control" id="theme" aria-label="Switch theme"><svg class="ico to-dark" aria-hidden="true"><use href="#i-moon"/></svg><svg class="ico to-light" aria-hidden="true"><use href="#i-sun"/></svg><span class="control-label" id="theme-label">Dark</span></button>
+      <button type="button" class="control" id="refresh" aria-label="Refresh"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg><span class="control-label">Refresh</span></button>
     </div>
-    <div class="overall">
-      <div class="pct" id="pct">–</div>
-      <div class="meter" role="progressbar" aria-label="Overall progress" aria-valuemin="0" aria-valuemax="100" id="meter"><span id="meter-fill"></span></div>
-      <p class="muted" id="overall-meta">Loading…</p>
+    <div class="hero">
+      <div class="overall">
+        <div class="ring empty" role="progressbar" aria-label="Overall progress" aria-valuemin="0" aria-valuemax="100" id="meter">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="ring-track" cx="50" cy="50" r="44"/><circle class="ring-arc" id="meter-fill" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="0 100"/></svg>
+          <span class="ring-value" id="pct">–</span>
+          <span class="ring-flag" id="waiting-flag" aria-hidden="true" hidden></span>
+        </div>
+        <p class="muted" id="overall-meta">Loading…</p>
+        <ul class="pills" id="pills" aria-label="Lanes"></ul>
+      </div>
+      <section class="spend quiet" id="spend" aria-label="7-day spend" aria-live="polite">
+        <span class="spend-label" id="spend-label">7-day spend</span>
+        <span class="spend-total" id="spend-total">Loading…</span>
+        <span class="spend-split" id="spend-split">API-equivalent, all models</span>
+        <span class="spend-note" id="spend-note"></span>
+      </section>
     </div>
-    <ul class="pills" id="pills" aria-label="Lanes"></ul>
-    <section class="spend quiet" id="spend" aria-label="7-day spend" aria-live="polite">
-      <span class="spend-label" id="spend-label">7-day spend</span>
-      <span class="spend-total" id="spend-total">Loading…</span>
-      <span class="spend-split" id="spend-split">API-equivalent, all models</span>
-      <span class="spend-note" id="spend-note"></span>
-    </section>
   </div>
 </header>
 <nav class="tabs" aria-label="Sections">
@@ -160,6 +283,7 @@ main.wrap { padding-top:16px; padding-bottom:calc(32px + env(safe-area-inset-bot
 'use strict';
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"'`]/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;', '`':'&#96;' })[char]);
+const icon = name => `<svg class="ico" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const safeHref = raw => {
   if (typeof raw !== 'string' || !raw) return '';
   try {
@@ -167,6 +291,7 @@ const safeHref = raw => {
     return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
   } catch { return ''; }
 };
+const newTab = (href, label, cls = 'quiet-link') => `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${label}${icon('ext')}</a>`;
 const store = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); } catch {} },
@@ -196,6 +321,8 @@ function timeTag(value) {
   const label = when(value);
   return label ? `<time datetime="${esc(value)}">${esc(label)}</time>` : '';
 }
+const percentTag = value => `${esc(value)}<small>%</small>`;
+const statusTag = (status, label = String(status).replace(/[_-]+/g, ' ')) => `<span class="status ${esc(status)}">${esc(label)}</span>`;
 // Lane ids are slugs without ':', so this key is unambiguous and survives HTML attributes.
 const keyOf = ask => `${ask.laneId}:${ask.id}`;
 
@@ -205,7 +332,8 @@ function theme() {
 }
 function paintThemeButton() {
   const next = theme() === 'dark' ? 'light' : 'dark';
-  $('theme').textContent = next === 'dark' ? 'Dark' : 'Light';
+  $('theme').dataset.next = next;
+  $('theme-label').textContent = next === 'dark' ? 'Dark' : 'Light';
   $('theme').setAttribute('aria-label', `Switch to ${next} theme`);
 }
 const savedTheme = store.get('command-board-theme');
@@ -243,17 +371,22 @@ document.querySelector('[role="tablist"]').addEventListener('keydown', event => 
 
 function renderHeader() {
   const { overall, lanes, title } = data;
+  const percent = Number(overall.percent) || 0;
   document.title = title;
   $('title').textContent = title;
-  $('pct').textContent = `${overall.percent}%`;
-  $('meter-fill').style.width = `${overall.percent}%`;
+  $('pct').innerHTML = percentTag(overall.percent);
+  $('meter-fill').setAttribute('stroke-dasharray', `${percent} 100`);
+  $('meter').classList.toggle('empty', percent <= 0);
+  $('meter').classList.toggle('done', percent >= 100);
   $('meter').setAttribute('aria-valuenow', String(overall.percent));
-  const parts = [`${overall.done} of ${overall.total} batches done`, `${overall.online}/${overall.lanes} lanes online`];
-  const eta = when(overall.eta, 'Est. ');
-  $('overall-meta').innerHTML = parts.map(esc).join(' · ') + (eta ? ` · ${etaTag(overall.eta)}` : '');
+  const eta = etaTag(overall.eta);
+  $('overall-meta').innerHTML = `<strong>${esc(`${overall.done} of ${overall.total} batches done`)}</strong>` +
+    `<span>${esc(`${overall.online}/${overall.lanes} lanes online`)}${eta ? ` · ${eta}` : ''}</span>`;
   $('pills').innerHTML = lanes.map(lane => `<li class="pill${lane.online ? '' : ' off'}"><span class="dot" aria-hidden="true"></span>${esc(lane.label)}` +
     `<span class="state">${lane.online ? esc(`${lane.percent}%`) : 'Offline'}</span></li>`).join('');
   const waiting = data.needsOwner.filter(ask => !ask.reply).length;
+  $('waiting-flag').textContent = String(waiting);
+  $('waiting-flag').hidden = waiting === 0;
   $('count-inbox').textContent = String(waiting);
   $('count-inbox').classList.toggle('hot', waiting > 0);
   $('count-overview').textContent = String(data.active.length);
@@ -262,56 +395,63 @@ function renderHeader() {
 
 function renderInbox() {
   const asks = data.needsOwner;
-  if (!asks.length) return '<p class="empty">Nothing is waiting on you.</p>';
-  return `<div class="grid two">${asks.map(ask => {
+  if (!asks.length) return `<p class="empty">${icon('check')}Nothing is waiting on you.</p>`;
+  return `<div class="asks">${asks.map((ask, index) => {
     const key = keyOf(ask);
     const receipt = receipts.get(key);
-    const busy = receipt?.kind === 'busy';
     const answered = ask.reply && !receipt
       ? { kind: 'ok', text: `Answered${ask.reply.option ? `: ${ask.reply.option}` : ''} · ${ask.reply.delivered ? 'delivered' : 'saved for the coordinator'}` } : null;
     const shown = receipt ?? answered;
-    const buttons = ask.options.length
-      ? ask.options.map(option => `<button type="button" class="choice${option.recommended ? ' primary' : ''}" data-key="${esc(key)}" data-option="${esc(option.id)}"${busy ? ' disabled' : ''}>${esc(option.label)}</button>`).join('')
-      : `<button type="button" class="choice primary" data-key="${esc(key)}" data-option=""${busy ? ' disabled' : ''}>Send comment</button>`;
+    const sent = shown?.kind === 'ok';
+    const attrs = `data-key="${esc(key)}"${receipt?.kind === 'busy' ? ' disabled' : ''}`;
+    // "Recommended" sits beside its button, not inside it, so the button's text stays the exact option label.
+    const choices = ask.options.map((option, at) => {
+      const tagId = `rec-${index}-${at}`;
+      return option.recommended
+        ? `<div class="pick"><button type="button" class="choice primary" data-option="${esc(option.id)}" aria-describedby="${tagId}" ${attrs}>${esc(option.label)}${icon('arrow')}</button><span class="rec" id="${tagId}">Recommended</span></div>`
+        : `<div class="pick"><button type="button" class="choice" data-option="${esc(option.id)}" ${attrs}>${esc(option.label)}${icon('arrow')}</button></div>`;
+    }).join('');
+    const note = `<label class="comment">${ask.options.length ? 'Optional note, sent with your choice' : 'Your reply'}<textarea rows="1" maxlength="4000" data-key="${esc(key)}">${esc(drafts.get(key) ?? '')}</textarea></label>`;
+    const send = `<div class="pick"><button type="button" class="choice primary" data-option="" ${attrs}>Send comment${icon('arrow')}</button></div>`;
     const laneHref = safeHref(ask.laneUrl);
     const sourceHref = safeHref(ask.link);
-    return `<article class="card ask" data-key="${esc(key)}">
-      <div class="card-head"><span class="badge">${esc(ask.laneLabel)}</span>
-        ${laneHref ? `<a class="end" href="${esc(laneHref)}" target="_blank" rel="noopener noreferrer">Open board</a>` : ''}</div>
+    const links = (sourceHref ? newTab(sourceHref, 'View source') : '') + (laneHref ? newTab(laneHref, 'Open board') : '');
+    return `<article class="sheet ask${sent ? ' sent' : ''}" data-key="${esc(key)}">
+      <div class="ask-kind"><span class="cue">${sent ? 'Answered' : 'Waiting on you'}</span><span class="chip">${esc(ask.laneLabel)}</span></div>
       <h3>${esc(ask.title)}</h3>
       ${ask.summary ? `<p class="muted">${esc(ask.summary)}</p>` : ''}
       ${ask.facts.length ? `<ul class="facts">${ask.facts.map(fact => `<li>${esc(fact)}</li>`).join('')}</ul>` : ''}
-      ${sourceHref ? `<a href="${esc(sourceHref)}" target="_blank" rel="noopener noreferrer">View source</a>` : ''}
-      <div class="choices">${buttons}</div>
-      <label class="comment">Comment (optional)<textarea rows="2" maxlength="4000" data-key="${esc(key)}">${esc(drafts.get(key) ?? '')}</textarea></label>
-      <p class="receipt ${esc(shown?.kind ?? '')}" role="status">${esc(shown?.text ?? '')}</p>
+      ${links ? `<div class="ask-links">${links}</div>` : ''}
+      <div class="choices">${ask.options.length ? choices + note : note + send}</div>
+      <p class="receipt ${esc(shown?.kind ?? '')}" role="status">${shown ? `${icon({ ok: 'check', err: 'alert' }[shown.kind] ?? 'refresh')}<span>${esc(shown.text)}</span>` : ''}</p>
     </article>`;
   }).join('')}</div>`;
 }
 
 function itemRow(item) {
   const meta = [
-    `<span class="status ${esc(item.status)}">${esc(item.status)}</span>`,
     item.progress == null ? '' : `<span>${esc(`${item.progress}%`)}</span>`,
-    etaTag(item.eta),
     `<span>${esc(item.kind === 'job' ? 'Worker' : 'Batch')}</span>`,
+    etaTag(item.eta),
   ].filter(Boolean).join('');
-  return `<li class="item"><div class="item-top"><span class="item-title">${esc(item.title)}</span></div>
+  return `<li class="item"><div class="item-top"><span class="item-title">${esc(item.title)}</span>${statusTag(item.status)}</div>
     <div class="meta">${meta}</div>${item.detail ? `<p class="muted">${esc(item.detail)}</p>` : ''}</li>`;
 }
 
 function renderOverview() {
-  return `<div class="grid three">${data.lanes.map(lane => {
+  return `<div class="lanes">${data.lanes.map(lane => {
     const href = safeHref(lane.url);
-    const link = href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open board</a>` : '';
+    const link = href ? newTab(href, 'Open board') : '';
     if (!lane.online) {
-      return `<article class="card lane offline"><div class="lane-top"><h3>${esc(lane.label)}</h3><span class="status offline">Offline</span></div>
+      return `<article class="sheet lane offline"><div class="lane-top"><h3>${esc(lane.label)}</h3>${statusTag('offline', 'Offline')}</div>
         <p class="muted">${esc(lane.error || 'Unreachable')}. The other lanes still update.</p>${link}</article>`;
     }
     const items = data.active.filter(item => item.laneId === lane.id);
-    return `<article class="card lane"><div class="lane-top"><h3>${esc(lane.label)}</h3><span class="lane-pct">${esc(`${lane.percent}%`)}</span></div>
-      <div class="meter" aria-hidden="true"><span style="width:${Number(lane.percent) || 0}%"></span></div>
-      <div class="meta"><span class="status online">Online</span><span>${esc(`${lane.done}/${lane.total} batches done`)}</span>${etaTag(lane.eta)}</div>
+    const percent = Number(lane.percent) || 0;
+    return `<article class="sheet lane"><div class="lane-top"><h3>${esc(lane.label)}</h3>${statusTag('online', 'Online')}</div>
+      <div class="lane-progress${percent >= 100 ? ' done' : ''}"><span class="lane-pct">${percentTag(lane.percent)}</span>
+        <div class="meter" aria-hidden="true"><span style="width:${percent}%"></span></div></div>
+      <div class="meta"><span>${esc(`${lane.done}/${lane.total} batches done`)}</span>${etaTag(lane.eta)}</div>
       ${lane.headline ? `<p class="muted">${esc(lane.headline)}</p>` : ''}
       ${items.length ? `<ul class="items">${items.map(itemRow).join('')}</ul>` : '<p class="muted">No active work.</p>'}
       ${link}</article>`;
@@ -319,20 +459,20 @@ function renderOverview() {
 }
 
 function renderShipped() {
-  const digests = data.digests.length ? `<div><h2 class="section-title">Digests</h2><div class="grid">${data.digests.map(digest => {
+  const digests = data.digests.length ? `<section class="group"><h2 class="section-title">Digests</h2><div class="sheet">${data.digests.map(digest => {
     const href = safeHref(digest.url);
     const open = openDigest === digest.name;
-    return `<article class="card"><div class="digest-row"><span class="item-title">${esc(digest.title)}</span>
+    return `<article class="digest"><div class="digest-row"><div class="digest-main"><span class="item-title">${esc(digest.title)}</span><span class="meta">${timeTag(digest.modifiedAt)}</span></div>
       <button type="button" class="link-btn" data-digest="${esc(digest.name)}" aria-expanded="${open}">${open ? 'Close' : 'View'}</button>
-      ${href ? `<a class="link-btn" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open</a>` : ''}</div>
-      <div class="meta">${timeTag(digest.modifiedAt)}</div>
-      ${open && href ? `<iframe class="viewer" src="${esc(href)}" title="${esc(digest.title)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"></iframe>` : ''}
+      ${href ? newTab(href, 'Open', 'link-btn') : ''}</div>
+      ${open && href ? `<div class="viewer-frame"><div class="viewer-bar"><span>Digest preview</span><button type="button" class="icon-btn" data-close-digest aria-label="Close digest">${icon('close')}</button></div>
+        <iframe class="viewer" src="${esc(href)}" title="${esc(digest.title)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"></iframe></div>` : ''}
     </article>`;
-  }).join('')}</div></div>` : '';
-  const feed = data.shipped.length ? `<div><h2 class="section-title">Recently shipped</h2><div class="grid two">${data.shipped.map(item => `
-    <article class="card"><div class="card-head"><span class="badge">${esc(item.laneLabel)}</span><span class="end meta">${timeTag(item.at)}</span></div>
-      <h3>${esc(item.title)}</h3>${item.summary ? `<p class="muted">${esc(item.summary)}</p>` : ''}</article>`).join('')}</div></div>` : '';
-  return digests || feed ? `<div class="stack">${digests}${feed}</div>` : '<p class="empty">Nothing has shipped yet.</p>';
+  }).join('')}</div></section>` : '';
+  const feed = data.shipped.length ? `<section class="group"><h2 class="section-title">Recently shipped</h2><ol class="sheet feed">${data.shipped.map(item => `
+    <li class="ship"><div class="ship-meta">${timeTag(item.at) || '<span></span>'}<span class="chip">${esc(item.laneLabel)}</span></div>
+      <div class="ship-body"><h3>${esc(item.title)}</h3>${item.summary ? `<p class="muted">${esc(item.summary)}</p>` : ''}</div></li>`).join('')}</ol></section>` : '';
+  return digests || feed ? `<div class="stack">${digests}${feed}</div>` : `<p class="empty">${icon('check')}Nothing has shipped yet.</p>`;
 }
 
 function render() {
@@ -393,7 +533,7 @@ function renderSpend(spend) {
   $('spend-split').textContent = Object.entries(spend.bySource ?? {}).map(([name, source]) =>
     `${sourceLabel(name)} ${source.usd > 0 || !source.unpricedTokens ? dollars(source.usd) : 'unpriced'}`).join(' · ') || 'API-equivalent, all models';
   const note = [spend.unpricedTokens > 0 ? `+ ${tokens(spend.unpricedTokens)} unpriced tokens` : '', 'API-equivalent', when(spend.updatedAt, 'updated ')];
-  $('spend-note').textContent = note.filter(Boolean).join(' · ');
+  $('spend-note').innerHTML = note.filter(Boolean).map(part => `<span>${esc(part)}</span>`).join(' · ');
 }
 
 let spendTimer = null;
@@ -406,14 +546,20 @@ async function loadSpend() {
   if ($('spend').dataset.status === 'loading') spendTimer = setTimeout(loadSpend, 3000);
 }
 
-$('refresh').addEventListener('click', () => { load({ force: true }); loadSpend(); });
+$('refresh').addEventListener('click', () => {
+  $('refresh').classList.add('spin');
+  load({ force: true });
+  loadSpend();
+});
+$('refresh').addEventListener('animationend', () => $('refresh').classList.remove('spin'));
 document.querySelector('main').addEventListener('input', event => {
   if (event.target.matches('textarea[data-key]')) drafts.set(event.target.dataset.key, event.target.value);
 });
 document.querySelector('main').addEventListener('click', async event => {
-  const digest = event.target.closest('[data-digest]');
+  const digest = event.target.closest('[data-digest], [data-close-digest]');
   if (digest) {
-    openDigest = openDigest === digest.dataset.digest ? null : digest.dataset.digest;
+    const name = digest.dataset.digest;
+    openDigest = name && openDigest !== name ? name : null;
     $('panel-shipped').innerHTML = renderShipped();
     return;
   }
