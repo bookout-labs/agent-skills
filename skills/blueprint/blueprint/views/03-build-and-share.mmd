@@ -1,0 +1,31 @@
+%%{init: {"layout": "elk", "flowchart": {"htmlLabels": false}}}%%
+flowchart TD
+	spec(["One description of the whole system"])
+	pictures["Finished pictures"]
+	count["Count the lines in each listed file"]
+	page["Offline page with tabs and zoom"]
+	fragment["Chat version with pictures built in"]
+	board(["Progress Board frames the page"])
+	theme{{"Board says light or dark"}}
+	chat(["Chat shows it in place"])
+
+	spec --> page
+	pictures --> page
+	count --> page
+	spec --> fragment
+	pictures --> fragment
+	page --> board
+	board --> theme
+	theme -->|"Page follows the board"| board
+	fragment --> chat
+
+	class spec,board,chat terminal
+	class page,fragment stage
+	class pictures,count step
+	class theme gate
+
+	classDef stage fill:#dcebf8,stroke:#315675,color:#172939
+	classDef step fill:#edf3f8,stroke:#597187,color:#172939
+	classDef worker fill:#d7f0e8,stroke:#357369,color:#172939
+	classDef gate fill:#fff0c9,stroke:#89641f,color:#172939
+	classDef terminal fill:#f0f0f0,stroke:#666666,color:#172939

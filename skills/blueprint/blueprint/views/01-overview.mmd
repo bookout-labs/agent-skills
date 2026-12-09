@@ -1,0 +1,33 @@
+%%{init: {"layout": "elk", "flowchart": {"htmlLabels": false}}}%%
+flowchart TD
+	start(["Someone needs to explain a system"])
+	scaffold["Start a blank blueprint"]
+	author(["Author fills every slot in plain words"])
+	render["Draw each diagram in a real browser"]
+	geometry{{"No overlaps and no crossed lines?"}}
+	build["Assemble one offline page"]
+	check{{"Every check passes?"}}
+	board(["Owner reads it on the Progress Board"])
+	chat(["Team sees it inline in chat"])
+
+	start --> scaffold
+	scaffold --> author
+	author --> render
+	render --> geometry
+	geometry -.->|"Labels collide"| author
+	geometry -->|"Clean layout"| build
+	build --> check
+	check -.->|"Something is off"| author
+	check -->|"All clear"| board
+	check -->|"All clear"| chat
+
+	class start,board,chat terminal
+	class scaffold,render,build stage
+	class author worker
+	class geometry,check gate
+
+	classDef stage fill:#dcebf8,stroke:#315675,color:#172939
+	classDef step fill:#edf3f8,stroke:#597187,color:#172939
+	classDef worker fill:#d7f0e8,stroke:#357369,color:#172939
+	classDef gate fill:#fff0c9,stroke:#89641f,color:#172939
+	classDef terminal fill:#f0f0f0,stroke:#666666,color:#172939

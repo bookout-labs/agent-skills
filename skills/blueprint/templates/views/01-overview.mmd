@@ -1,0 +1,24 @@
+%%{init: {"layout": "elk", "flowchart": {"htmlLabels": false}}}%%
+flowchart TD
+	start(["{{fill: what starts it}}"])
+	stage["{{fill: the main stage}}"]
+	worker(["{{fill: who does the work}}"])
+	gate{{"{{fill: a check or decision}}"}}
+	done(["{{fill: the outcome the reader gets}}"])
+
+	start --> stage
+	stage --> worker
+	worker --> gate
+	gate -.->|"{{fill: when it fails}}"| worker
+	gate -->|"{{fill: when it passes}}"| done
+
+	class start,done terminal
+	class stage stage
+	class worker worker
+	class gate gate
+
+	classDef stage fill:#dcebf8,stroke:#315675,color:#172939
+	classDef step fill:#edf3f8,stroke:#597187,color:#172939
+	classDef worker fill:#d7f0e8,stroke:#357369,color:#172939
+	classDef gate fill:#fff0c9,stroke:#89641f,color:#172939
+	classDef terminal fill:#f0f0f0,stroke:#666666,color:#172939

@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blueprint</title>
+<script>
+/* Theme first, before any paint: a Progress Board parent wins, then the system setting. No white flash in Dark. */
+function applyTheme(theme) {
+  if (theme !== 'light' && theme !== 'dark') return;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
+}
+if (window.parent !== window) { try { applyTheme(window.parent.document.documentElement.dataset.theme); } catch {} }
+</script>
+<style>
+/* Same tokens as the Progress Board (templates/index.html), so a mounted drawing reads as part of the board. */
+:root {
+  color-scheme:light;
+  font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --text-xs:11px; --text-sm:12px; --text-base:14px; --text-md:16px; --text-lg:20px; --text-xl:24px;
+  --radius-sm:6px; --radius-md:10px; --radius-pill:999px;
+  --bg:light-dark(#f5f6f8,#0b0d10); --card:light-dark(#ffffff,#121519);
+  --soft:light-dark(#f3f4f6,#181c22); --sunk:light-dark(#eaecf0,#1f242c);
+  --line:light-dark(#e3e5ea,#232932); --line-strong:light-dark(#c6cad2,#3a424e);
+  --ink:light-dark(#0f1218,#eceef2); --muted:light-dark(#4a5060,#b3b9c5); --quiet:light-dark(#5c6372,#98a0ad);
+  --accent:light-dark(#2563eb,#5b9cff); --accent-ink:light-dark(#1d4ed8,#8ab8ff); --on-accent:#ffffff; --focus:light-dark(#2563eb,#5b9cff);
+  --diagram-surface:light-dark(#ffffff,#161a20); --diagram-ink:light-dark(#0f1218,#e6e9ee);
+  --diagram-node:light-dark(#f3f6fb,#1f2630); --diagram-line:light-dark(#5c6372,#98a0ad);
+  --diagram-dot:light-dark(#e3e5ea,#232932);
+}
+:root[data-theme=light] { color-scheme:light; }
+:root[data-theme=dark] { color-scheme:dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) { color-scheme:dark; } }
+* { box-sizing:border-box; }
+html { background:var(--bg); }
+body { margin:0; background:var(--bg); color:var(--ink); font-size:var(--text-base); line-height:1.45; -webkit-font-smoothing:antialiased; }
+h1, h2, h3, p { margin:0; }
+a { color:var(--accent-ink); text-underline-offset:.2em; }
+button, select { font:inherit; color:inherit; }
+:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+
+/* One compact header row: drawing title, then the section switcher. */
+.bar { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:12px; padding:8px 16px; background:var(--card); border-bottom:1px solid var(--line); }
+.bar h1 { flex:0 1 auto; min-width:0; font-size:var(--text-md); font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pills { flex:1 1 auto; min-width:0; display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; justify-content:safe flex-end; }
+.pills::-webkit-scrollbar { display:none; }
+.pills a { flex:none; padding:5px 12px; border:1px solid var(--line); border-radius:var(--radius-pill); font-size:var(--text-sm); font-weight:600; color:var(--muted); text-decoration:none; white-space:nowrap; }
+.pills a:hover { color:var(--ink); border-color:var(--line-strong); }
+.pills a[aria-current=location] { color:var(--accent-ink); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,transparent); }
+.picker { display:none; flex:none; max-width:55%; padding:5px 8px; border:1px solid var(--line-strong); border-radius:var(--radius-sm); background:var(--card); font-size:var(--text-sm); }
+
+main { max-width:1120px; margin:0 auto; padding:16px 16px 24px; }
+.lede { color:var(--muted); max-width:72ch; }
+.section-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 12px; margin-top:16px; }
+.section-head h2 { font-size:var(--text-lg); font-weight:650; letter-spacing:-.01em; }
+.section-head p { flex-basis:100%; color:var(--muted); max-width:72ch; }
+
+/* The diagram sits on a themed surface. Inline SVG is re-inked from tokens; nothing is colour-inverted. */
+.frame { margin-top:12px; border:1px solid var(--line); border-radius:var(--radius-md); overflow:hidden; background:var(--diagram-surface); }
+.tools { display:flex; align-items:center; gap:6px; padding:6px 8px; border-bottom:1px solid var(--line); background:var(--soft); }
+.tools button { min-width:34px; min-height:30px; padding:0 10px; border:1px solid var(--line-strong); border-radius:var(--radius-sm); background:var(--card); font-size:var(--text-sm); font-weight:600; cursor:pointer; }
+.tools button:hover { border-color:var(--accent); color:var(--accent-ink); }
+.tools output { margin-left:auto; font-size:var(--text-sm); color:var(--quiet); font-variant-numeric:tabular-nums; }
+.tools .hint { font-size:var(--text-xs); color:var(--quiet); }
+.canvas { position:relative; height:clamp(300px,60vh,620px); overflow:hidden; cursor:grab; touch-action:none; background:var(--diagram-surface) radial-gradient(var(--diagram-dot) 1px,transparent 1px) 0 0/18px 18px; }
+.canvas.dragging { cursor:grabbing; }
+.canvas:focus-visible { outline-offset:-3px; }
+.diagram { position:absolute; left:0; top:0; transform-origin:0 0; user-select:none; }
+.diagram > img { display:block; max-width:none; pointer-events:none; }
+.diagram > svg { display:block; max-width:none; pointer-events:none; background:transparent !important; color:var(--diagram-ink); }
+.diagram svg text, .diagram svg tspan, .diagram svg .nodeLabel, .diagram svg .edgeLabel { fill:var(--diagram-ink) !important; color:var(--diagram-ink) !important; }
+.diagram svg .node rect, .diagram svg .node polygon, .diagram svg .node circle, .diagram svg .node ellipse, .diagram svg .node path { fill:var(--diagram-node) !important; stroke:var(--diagram-line) !important; }
+.diagram svg .cluster rect { fill:transparent !important; stroke:var(--line-strong) !important; }
+.diagram svg .edgePath path, .diagram svg path.flowchart-link, .diagram svg .edge path { stroke:var(--diagram-line) !important; }
+.diagram svg marker path, .diagram svg .arrowheadPath { fill:var(--diagram-line) !important; stroke:var(--diagram-line) !important; }
+.diagram svg .edgeLabel rect, .diagram svg .labelBkg { fill:var(--diagram-surface) !important; background:var(--diagram-surface) !important; }
+.fallback { padding:16px; color:var(--muted); }
+
+.summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:12px; }
+.summary article { padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--card); }
+.summary h3 { font-size:var(--text-sm); font-weight:650; color:var(--quiet); }
+.summary p { margin-top:4px; }
+.notes:not([hidden]) { margin-top:16px; display:grid; gap:8px; padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--card); }
+.notes h2 { font-size:var(--text-md); }
+footer { display:flex; flex-wrap:wrap; gap:6px 16px; margin-top:16px; font-size:var(--text-sm); }
+
+@media (max-width:640px) {
+  .pills { display:none; }
+  .picker { display:block; margin-left:auto; }
+  .summary { grid-template-columns:minmax(0,1fr); }
+  .tools .hint { display:none; }
+}
+@media (prefers-reduced-motion: no-preference) { .diagram.easing { transition:transform .18s cubic-bezier(.2,.8,.2,1); } }
+</style>
+</head>
+<body>
+<!--
+  Progress Board blueprint viewer. Copy to <board-dir>/blueprints/<slug>/index.html, put the drawing's
+  SVGs beside it, and fill in the JSON below. Plain English only: no file paths, code, status codes or IDs.
+  Each section needs a diagram and the three summary cards.
+-->
+<script type="application/json" id="blueprint">
+{
+  "title": "Example drawing",
+  "intro": "One or two sentences on what changes for the people who use it.",
+  "sections": [
+    {
+      "id": "overview",
+      "label": "Overview",
+      "intro": "What this part of the drawing shows.",
+      "diagram": "views/overview.svg",
+      "alt": "A plain-English description of the diagram for screen readers.",
+      "cards": {
+        "what": "What happens, step by step, in a sentence or two.",
+        "why": "Why it matters to the people who use it.",
+        "edges": "How the unusual cases are kept safe."
+      }
+    }
+  ],
+  "notes": { "title": "Key decisions", "items": [] },
+  "links": [ { "label": "Drawing packet", "href": "README.md" } ]
+}
+</script>
+<header class="bar">
+  <h1 id="title"></h1>
+  <nav class="pills" id="pills" aria-label="Drawing sections"></nav>
+  <select class="picker" id="picker" aria-label="Drawing section"></select>
+</header>
+<main>
+  <p class="lede" id="intro"></p>
+  <div id="sections"></div>
+  <section class="notes" id="decisions" hidden></section>
+  <footer id="links"></footer>
+</main>
+<script>
+const MIN_SCALE = 0.72, MAX_SCALE = 3;
+const dataScript = document.getElementById('blueprint-data') ?? document.getElementById('blueprint');
+const blueprint = JSON.parse(dataScript.textContent);
+let embeddedSvgs;
+try { embeddedSvgs = JSON.parse(document.getElementById('blueprint-svgs')?.textContent ?? '{}'); } catch {}
+const $ = selector => document.querySelector(selector);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
+const embedded = window.parent !== window;
+const sections = blueprint.sections ?? [];
+const notes = blueprint.notes?.items ?? [];
+const navigation = notes.length
+  ? [...sections, { id: 'decisions', label: blueprint.notes?.title ?? 'Notes' }]
+  : sections;
+
+document.title = blueprint.title ?? 'Blueprint';
+$('#title').textContent = blueprint.title ?? '';
+$('#intro').textContent = blueprint.intro ?? '';
+$('#intro').hidden = !blueprint.intro;
+$('#pills').innerHTML = navigation.map(s => `<a href="#${esc(s.id)}">${esc(s.label)}</a>`).join('');
+$('#picker').innerHTML = navigation.map(s => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');
+$('#sections').innerHTML = sections.map(s => `
+  <section class="view" id="${esc(s.id)}" aria-labelledby="h-${esc(s.id)}" hidden>
+    <div class="section-head"><h2 id="h-${esc(s.id)}">${esc(s.label)}</h2>${s.intro ? `<p>${esc(s.intro)}</p>` : ''}</div>
+    <div class="frame">
+      <div class="tools" role="toolbar" aria-label="${esc(s.label)} diagram controls">
+        <button type="button" data-zoom="fit">Fit</button>
+        <button type="button" data-zoom="actual">100%</button>
+        <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+        <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+        <span class="hint">Drag to pan · arrow keys move · 0 fits</span>
+        <output aria-live="polite">100%</output>
+      </div>
+      <div class="canvas" tabindex="0" role="img" aria-label="${esc(s.alt || s.label)}"><div class="diagram"></div></div>
+    </div>
+    <div class="summary" aria-label="Plain-English summary">
+      <article><h3>What happens</h3><p>${esc(s.cards?.what)}</p></article>
+      <article><h3>Why it matters</h3><p>${esc(s.cards?.why)}</p></article>
+      <article><h3>How edge cases are protected</h3><p>${esc(s.cards?.edges)}</p></article>
+    </div>
+  </section>`).join('');
+if (notes.length) {
+  $('#decisions').innerHTML = `<h2>${esc(navigation.at(-1).label)}</h2>${notes.map(n => `<p>${esc(n)}</p>`).join('')}`;
+}
+$('#links').innerHTML = (blueprint.links ?? []).map(l => `<a href="${esc(l.href)}">${esc(l.label)}</a>`).join('');
+
+async function fetchDiagram(url) {
+  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
+  if (!response || response.status === 408 || response.status === 429 || response.status >= 500) return null;
+  if (!response.ok) throw new Error(String(response.status));
+  return response.text().catch(() => null);
+}
+
+/* Mermaid exports reuse one element id, so each inline copy gets its own before its styles can collide. */
+async function loadDiagram(host, src, index) {
+  try {
+    let text = embeddedSvgs?.[src];
+    if (typeof text !== 'string') {
+      const url = new URL(src, document.baseURI);
+      if (url.protocol === 'file:') throw new Error('Use an image for local files');
+      text = await fetchDiagram(url.href) ?? await fetchDiagram(url.href);
+    }
+    const svg = new DOMParser().parseFromString(text?.replaceAll('my-svg', `bp-svg-${index}`) ?? '', 'image/svg+xml').documentElement;
+    if (svg?.localName !== 'svg') throw new Error('Expected an SVG diagram');
+    const box = svg.viewBox?.baseVal;
+    const dimensions = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+    const width = parseFloat(svg.getAttribute('width')) || box?.width || dimensions?.[2] || 800;
+    const height = parseFloat(svg.getAttribute('height')) || box?.height || dimensions?.[3] || 600;
+    svg.setAttribute('width', width);
+    svg.setAttribute('height', height);
+    svg.removeAttribute('style');
+    host.replaceChildren(document.importNode(svg, true));
+    return {width, height};
+  } catch {
+    const img = new Image();
+    img.alt = '';
+    const loaded = await new Promise(resolve => {
+      img.onload = () => resolve(true);
+      img.onerror = () => resolve(false);
+      img.src = src;
+    });
+    if (!loaded) { host.outerHTML = '<p class="fallback">This diagram could not be loaded.</p>'; return null; }
+    host.replaceChildren(img);
+    return {width:img.naturalWidth || img.width || 800, height:img.naturalHeight || img.height || 600};
+  }
+}
+
+function setupDiagram(view, size) {
+  const canvas = view.querySelector('.canvas');
+  const diagram = canvas.querySelector('.diagram');
+  const output = view.querySelector('output');
+  const pointers = new Map();
+  let x = 0, y = 0, scale = 1, fitted = true;
+  const draw = () => {
+    diagram.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
+    output.value = `${Math.round(scale * 100)}%`;
+  };
+  const clampScale = value => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
+  // Fit never shrinks text below 72%: a tall drawing starts at its top and pans instead of becoming unreadable.
+  function fit() {
+    if (!canvas.clientWidth) return;
+    scale = clampScale(Math.min(1, (canvas.clientWidth - 24) / size.width, (canvas.clientHeight - 24) / size.height));
+    x = Math.max(12, (canvas.clientWidth - size.width * scale) / 2);
+    y = Math.max(12, (canvas.clientHeight - size.height * scale) / 2);
+    fitted = true;
+    draw();
+  }
+  function zoom(next, ax = canvas.clientWidth / 2, ay = canvas.clientHeight / 2) {
+    next = clampScale(next);
+    x = ax - (ax - x) * next / scale;
+    y = ay - (ay - y) * next / scale;
+    scale = next;
+    fitted = false;
+    draw();
+  }
+  const pan = (dx, dy) => { x += dx; y += dy; fitted = false; draw(); };
+  const point = event => { const r = canvas.getBoundingClientRect(); return {x:event.clientX - r.left, y:event.clientY - r.top}; };
+  view.querySelector('.tools').addEventListener('click', event => {
+    const action = event.target.closest('button')?.dataset.zoom;
+    diagram.classList.add('easing');
+    if (action === 'fit') fit();
+    else if (action === 'actual') zoom(1);
+    else if (action === 'in') zoom(scale * 1.25);
+    else if (action === 'out') zoom(scale * 0.8);
+  });
+  canvas.addEventListener('wheel', event => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    diagram.classList.remove('easing');
+    const at = point(event);
+    zoom(scale * Math.exp(-event.deltaY * 0.002), at.x, at.y);
+  }, {passive:false});
+  canvas.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || pointers.size >= 2) return;
+    canvas.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, point(event));
+    canvas.classList.add('dragging');
+    diagram.classList.remove('easing');
+  });
+  canvas.addEventListener('pointermove', event => {
+    const before = pointers.get(event.pointerId);
+    if (!before) return;
+    const after = point(event);
+    const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
+    pointers.set(event.pointerId, after);
+    if (other) {
+      const ratio = Math.hypot(after.x - other.x, after.y - other.y) / Math.max(1, Math.hypot(before.x - other.x, before.y - other.y));
+      zoom(scale * ratio, (after.x + other.x) / 2, (after.y + other.y) / 2);
+    } else pan(after.x - before.x, after.y - before.y);
+  });
+  canvas.addEventListener('lostpointercapture', event => {
+    pointers.delete(event.pointerId);
+    if (!pointers.size) canvas.classList.remove('dragging');
+  });
+  canvas.addEventListener('keydown', event => {
+    const actions = {ArrowLeft:() => pan(40, 0), ArrowRight:() => pan(-40, 0), ArrowUp:() => pan(0, 40), ArrowDown:() => pan(0, -40),
+      '+':() => zoom(scale * 1.25), '=':() => zoom(scale * 1.25), '-':() => zoom(scale * 0.8), '0':fit, '1':() => zoom(1)};
+    if (!Object.hasOwn(actions, event.key)) return;
+    event.preventDefault();
+    diagram.classList.add('easing');
+    actions[event.key]();
+  });
+  new ResizeObserver(() => { if (fitted) fit(); }).observe(canvas);
+  fit();
+}
+
+sections.forEach(async (section, index) => {
+  const view = document.getElementById(section.id);
+  const size = section.diagram ? await loadDiagram(view.querySelector('.diagram'), section.diagram, index) : null;
+  if (size) setupDiagram(view, size);
+  else view.querySelector('.frame').hidden = !section.diagram;
+});
+
+/* Section switching: the hash is the state, so reloads and the board's per-drawing memory both land on the same section. */
+function currentSection() {
+  const id = location.hash.slice(1);
+  return navigation.find(s => encodeURIComponent(s.id) === id) ?? navigation[0];
+}
+function showSection() {
+  const active = currentSection();
+  if (!active) return;
+  for (const s of navigation) document.getElementById(s.id).hidden = s !== active;
+  for (const link of document.querySelectorAll('#pills a')) {
+    const on = link.hash.slice(1) === active.id;
+    if (on) { link.setAttribute('aria-current', 'location'); link.scrollIntoView({block:'nearest', inline:'nearest'}); }
+    else link.removeAttribute('aria-current');
+  }
+  $('#picker').value = active.id;
+  if (embedded) window.parent.postMessage({type:'blueprint-section', section:active.id}, location.origin);
+}
+$('#picker').addEventListener('change', event => { location.hash = event.target.value; });
+window.addEventListener('hashchange', showSection);
+
+/* The board sends its theme on load and whenever it changes. */
+if (embedded) {
+  window.addEventListener('message', event => {
+    if (event.origin !== location.origin || event.data?.type !== 'foreman-live') return;
+    applyTheme(event.data.theme);
+  });
+  window.parent.postMessage({type:'foreman-ready'}, location.origin);
+}
+showSection();
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+%%{init: {"layout": "elk", "flowchart": {"htmlLabels": false}}}%%
+flowchart TD
+	drawing(["Approved drawing and synthetic scenario"])
+	writer(["Fresh Trace Writer works backward from goal"])
+	rows["Define expected result, state and stand-in"]
+	checker(["Fresh Trace Checker audits against drawing"])
+	settled{{"Hard Stop 2: Every row agreed"}}
+	run["Run integrated build through scenario once"]
+	stepOk{{"Does actual output match trace"}}
+	standin["Log failure and apply checked stand-in"]
+	next["Continue through every remaining step"]
+	report(["Full bug list ready from one pass"])
+
+	drawing --> writer
+	writer --> rows
+	rows --> checker
+	checker --> settled
+	settled -.->|"Disagreement found"| writer
+	settled -->|"All rows settled"| run
+	run --> stepOk
+	stepOk -->|"Matches"| next
+	stepOk -->|"Mismatch"| standin
+	standin --> next
+	next -.->|"More steps"| stepOk
+	next -->|"Scenario finished"| report
+
+	class drawing,report terminal
+	class rows,run,standin,next step
+	class writer,checker worker
+	class settled,stepOk gate
+
+	classDef stage fill:#dcebf8,stroke:#315675,color:#172939
+	classDef step fill:#edf3f8,stroke:#597187,color:#172939
+	classDef worker fill:#d7f0e8,stroke:#357369,color:#172939
+	classDef gate fill:#fff0c9,stroke:#89641f,color:#172939
+	classDef terminal fill:#f0f0f0,stroke:#666666,color:#172939

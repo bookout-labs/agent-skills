@@ -1,0 +1,106 @@
+{
+  "title": "How Blueprint Works",
+  "subtitle": "Turn any system into one plain-English, interactive page: drawn in a real browser, checked for clean layout and plain wording, and ready to mount on a Progress Board or show inline in chat.",
+  "footer": "Written for the person who approves the system, not the person who builds it. Every engineering detail lives in the Major TypeScript Files tab and the skill's own guide.",
+  "views": [
+    {
+      "id": "overview",
+      "navLabel": "Overview: The Full Loop",
+      "title": "Overview: From Blank Page to Shared Blueprint",
+      "lead": "Four steps take a system from nothing to a page anyone can read: start a blank blueprint, draw it, assemble it, and check it.",
+      "diagram": "views/01-overview.mmd",
+      "alt": "Someone who needs to explain a system starts a blank blueprint and fills every slot in plain words. Each diagram is drawn in a real browser; colliding labels send the author back. A clean layout is assembled into one offline page, and when every check passes the page goes to the Progress Board or inline in chat.",
+      "cards": {
+        "what": "The author describes the system once, in plain words. The tool draws the pictures, assembles the page and checks it, so the author spends time on meaning rather than layout.",
+        "why": "The owner approves what the system does without reading code. One page holds the pictures, the reasons and the safeguards, and it looks the same everywhere it is shown.",
+        "edgeCases": "Nothing ships with a blank slot, a crossed line, a hidden file name or a private path. Each problem is named exactly, so the fix is quick."
+      },
+      "files": [
+        { "path": "scripts/bp.ts", "summary": "Runs the four commands" },
+        { "path": "scripts/lib/scaffold.ts", "summary": "Starts a blank blueprint" },
+        { "path": "scripts/lib/spec.ts", "summary": "Reads the one description" }
+      ]
+    },
+    {
+      "id": "render-and-check",
+      "navLabel": "1. Draw and Check",
+      "title": "1. Draw Every Picture and Check It",
+      "lead": "Each diagram is drawn by a real browser, then measured box by box and line by line before anyone sees it.",
+      "diagram": "views/02-render-and-check.mmd",
+      "alt": "A diagram written as plain text is drawn by local Chrome. Every box and line is measured; any collision is named exactly and sent back to the author. Clean pictures are sized, named and tidied, then screened for jargon, blank slots and private details before the blueprint is ready to share.",
+      "cards": {
+        "what": "Local Chrome lays out each diagram, then every label, box and connecting line is measured. The finished picture is sized and named so zoom and Fit always centre it.",
+        "why": "A picture with labels on top of each other or a line cutting through a box misleads the reader. Measuring in a real browser catches what the eye misses.",
+        "edgeCases": "If no browser is installed the tool says how to point it at one. Every collision names the exact labels involved, and stale pictures are caught when the text changes."
+      },
+      "files": [
+        { "path": "scripts/lib/render.ts", "summary": "Finds Chrome and measures collisions" },
+        { "path": "scripts/lib/browser.ts", "summary": "Draws inside the browser" },
+        { "path": "scripts/lib/svg.ts", "summary": "Finishes and re-checks pictures" },
+        { "path": "scripts/lib/text.ts", "summary": "Screens for jargon" },
+        { "path": "scripts/lib/check.ts", "summary": "Runs every check" },
+        { "path": "scripts/lib/privacy.ts", "summary": "Blocks private paths and secrets" }
+      ]
+    },
+    {
+      "id": "build-and-share",
+      "navLabel": "2. Assemble and Share",
+      "title": "2. Assemble One Page and Share It",
+      "lead": "One description and the finished pictures become a single offline page, plus a chat version with the pictures built in.",
+      "diagram": "views/03-build-and-share.mmd",
+      "alt": "One description of the whole system, the finished pictures and the counted lines of each listed file become an offline page with tabs and zoom. The Progress Board frames the page and tells it whether to show light or dark. A chat version with the pictures built in shows in place.",
+      "cards": {
+        "what": "The page gets a tab per diagram, three summary cards under each, a strip of the files behind each stage, and a full tab listing every major file with its size and job.",
+        "why": "The same page works on the Progress Board, in a browser on its own and inline in chat, with no internet connection needed.",
+        "edgeCases": "The page only accepts theme messages from its own board, file sizes are counted from the real files rather than typed by hand, and a missing picture stops the build."
+      },
+      "files": [
+        { "path": "scripts/lib/page.ts", "summary": "Assembles both page versions" },
+        { "path": "scripts/lib/report.ts", "summary": "Prints pass, fail and note lines" }
+      ]
+    }
+  ],
+  "safeguards": [
+    { "title": "Real-browser layout check", "detail": "Every label, box and connecting line is measured in Chrome. Any overlap or crossing stops the draw step and names the exact labels involved." },
+    { "title": "Plain words only", "detail": "File names, settings, status codes and code names are kept off the pictures and the summary text. They belong in the file strip and the file tab, shown as code." },
+    { "title": "Nothing blank, nothing private", "detail": "Every slot must be filled, and no home folder path or secret may appear anywhere in the folder." },
+    { "title": "Works offline, follows the board", "detail": "The page loads nothing from the internet and switches between light and dark only when its own Progress Board says so." },
+    { "title": "Files listed are files that exist", "detail": "With a source folder named, every listed file must exist and its line count comes from the file itself." }
+  ],
+  "modules": [
+    {
+      "group": "Entry point",
+      "items": [
+        { "path": "scripts/bp.ts", "role": "Command router and exit codes", "consists": "Parses `init`, `render`, `build` and `check` with `node:util` argument parsing, prints plain or JSON results, and exits 0 on pass, 1 on fail and 2 on a usage error." }
+      ]
+    },
+    {
+      "group": "Description and starting point",
+      "items": [
+        { "path": "scripts/lib/spec.ts", "role": "Reads and validates the description", "consists": "The `Blueprint` types and a field reader that names every wrong field in `blueprint.json`, plus the list of every file a page names." },
+        { "path": "scripts/lib/scaffold.ts", "role": "Starts a blank blueprint", "consists": "Copies the description and starter diagram templates, filling in the title when one is given and refusing to overwrite an existing folder." }
+      ]
+    },
+    {
+      "group": "Drawing and measuring",
+      "items": [
+        { "path": "scripts/lib/render.ts", "role": "Browser drawing and collision geometry", "consists": "Finds Chrome or Playwright Chromium, runs the pinned Mermaid CLI with the ELK layout, and computes label overlaps and connector crossings from the measured boxes and sampled line points." },
+        { "path": "scripts/lib/browser.ts", "role": "Runs inside the Mermaid CLI package", "consists": "Loads Mermaid's own renderer and Puppeteer, draws each diagram with a unique picture id, and collects every box and sampled connector point from the live page." },
+        { "path": "scripts/lib/svg.ts", "role": "Finishes and re-checks pictures", "consists": "Adds explicit size and a title, swaps the forbidden document role and `!important` rules, and re-reads node and label boxes from the markup for the static overlap check." }
+      ]
+    },
+    {
+      "group": "Page and checks",
+      "items": [
+        { "path": "scripts/lib/page.ts", "role": "Assembles the page", "consists": "Writes the standalone page with tabs, legend, zoom, pan, the board theme handshake, the per-stage file strip and the file tab, and the T3 chat fragment with the pictures inlined." },
+        { "path": "scripts/lib/check.ts", "role": "Every file-based check", "consists": "Validates the description, blank slots, pictures, staleness, page wiring, plain wording outside `<code>`, privacy, and whether listed files exist under the source folder." },
+        { "path": "scripts/lib/text.ts", "role": "Plain-English screening", "consists": "Finds file paths, code names, settings flags, status codes and commit ids in reader-facing text, and reads labels out of diagram source." },
+        { "path": "scripts/lib/privacy.ts", "role": "Keeps the folder shareable", "consists": "Scans every text file for home folder paths and common secret patterns without ever printing the matched value." },
+        { "path": "scripts/lib/report.ts", "role": "One result shape", "consists": "Collects `ok`, `FAIL` and `note` lines, turns notes into failures under the strict setting, and renders the closing result line." }
+      ]
+    }
+  ],
+  "links": [
+    { "label": "Skill guide", "href": "../SKILL.md" }
+  ]
+}

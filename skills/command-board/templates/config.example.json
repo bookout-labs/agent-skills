@@ -1,0 +1,10 @@
+{
+  "title": "Command Board",
+  "port": 4725,
+  "lanes": [
+    { "id": "app", "label": "App", "url": "http://127.0.0.1:4723", "publicUrl": "https://board.example.test:4723/" },
+    { "id": "engine", "label": "Engine", "url": "http://127.0.0.1:4719", "publicUrl": "https://board.example.test:4719/" },
+    { "id": "tools", "label": "Tools", "url": "http://127.0.0.1:4721", "publicUrl": "https://board.example.test:4721/" }
+  ],
+  "digestsDir": "digests"
+}

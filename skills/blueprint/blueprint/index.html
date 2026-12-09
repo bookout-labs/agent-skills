@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>How Blueprint Works</title>
+<script>
+(() => {
+  const asked = new URLSearchParams(window.location.search).get("theme");
+  const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const theme = asked === "light" || asked === "dark" ? asked : dark ? "dark" : "light";
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
+})();
+</script>
+<style>
+:root { --bp-ink: #172939; --bp-muted: #435d6f; --bp-line: #cbd9e2; --bp-page: #ffffff; --bp-panel: #f4f8fb; --bp-card: #f8fbfd; --bp-dot: #d9e4eb; --bp-diagram: #ffffff; --bp-diagram-filter: none; --bp-button: #ffffff; --bp-hover: #e7f1f7; --bp-link: #184f68; --bp-active: #dcebf8; font-family: system-ui, -apple-system, sans-serif; color: var(--bp-ink); }
+:root[data-theme="dark"] { --bp-ink: #e8f0f5; --bp-muted: #b5c7d3; --bp-line: #3b4f60; --bp-page: #141d27; --bp-panel: #1b2733; --bp-card: #1b2733; --bp-dot: #2a3a48; --bp-diagram: #1a1a1a; --bp-diagram-filter: invert(0.9) hue-rotate(180deg); --bp-button: #22313f; --bp-hover: #2b3e4f; --bp-link: #a7d8f1; --bp-active: #274157; }
+html, body { background: var(--bp-page); }
+body { margin: 0; padding-inline: 16px; color: var(--bp-ink); }
+.bp { max-width: 1240px; margin: 0 auto; }
+.bp, .bp * { box-sizing: border-box; }
+.bp h1, .bp h2, .bp h3, .bp p { margin: 0; }
+.bp h1 { font-size: clamp(1.6rem, 4vw, 2.4rem); line-height: 1.1; letter-spacing: -0.03em; }
+.bp h2 { font-size: 1.3rem; letter-spacing: -0.02em; }
+.bp h3 { font-size: 0.95rem; }
+.bp a { color: var(--bp-link); text-underline-offset: 0.2em; }
+.bp :focus-visible { outline: 2px solid var(--bp-link); outline-offset: 3px; }
+.bp header.page { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; padding-block: 24px 18px; border-bottom: 1px solid var(--bp-line); margin-bottom: 22px; }
+.bp header.page p, .bp .lead { margin-top: 8px; color: var(--bp-muted); line-height: 1.55; max-width: 70ch; }
+.bp .theme-btn { min-height: 36px; border: 1px solid var(--bp-line); border-radius: 6px; padding: 6px 12px; background: var(--bp-button); color: var(--bp-ink); font: inherit; font-size: 0.86rem; cursor: pointer; }
+.bp .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 28px; }
+.bp nav.sections { display: grid; gap: 6px; }
+.bp aside { align-self: start; position: sticky; top: 16px; }
+.bp nav.sections a { display: block; border-radius: 6px; padding: 9px 11px; font-size: 0.9rem; text-decoration: none; color: var(--bp-ink); }
+.bp nav.sections a:hover { background: var(--bp-hover); }
+.bp nav.sections a[aria-current="location"] { background: var(--bp-active); font-weight: 600; }
+.bp .legend { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 16px; padding: 10px 12px; border: 1px solid var(--bp-line); border-radius: 8px; background: var(--bp-panel); font-size: 0.8rem; color: var(--bp-muted); }
+.bp .legend span { display: inline-flex; align-items: center; gap: 6px; }
+.bp .swatch { width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid; display: inline-block; }
+.sw-stage{background:#dcebf8;border-color:#315675}.sw-step{background:#edf3f8;border-color:#597187}.sw-worker{background:#d7f0e8;border-color:#357369;border-radius:99px}.sw-gate{background:#fff0c9;border-color:#89641f}.sw-terminal{background:#f0f0f0;border-color:#666;border-radius:99px}
+.bp .view { margin-bottom: 28px; }
+.bp .view[hidden] { display: none; }
+.bp .frame { margin-top: 14px; border: 1px solid var(--bp-line); border-radius: 9px; overflow: hidden; background: var(--bp-diagram); }
+.bp .tools { display: flex; gap: 7px; align-items: center; padding: 8px; background: var(--bp-panel); border-bottom: 1px solid var(--bp-line); }
+.bp .tools button { min-width: 44px; min-height: 36px; border: 1px solid var(--bp-line); border-radius: 5px; padding-inline: 9px; color: var(--bp-ink); background: var(--bp-button); cursor: pointer; font: inherit; font-size: 0.88rem; }
+.bp .tools button:hover { background: var(--bp-hover); }
+.bp .tools output { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--bp-muted); font-size: 0.82rem; }
+.bp .canvas { position: relative; height: 560px; overflow: hidden; background: radial-gradient(var(--bp-dot) 1px, transparent 1px) 0 0 / 18px 18px; cursor: grab; touch-action: none; }
+.bp .canvas:active { cursor: grabbing; }
+.bp .pic { position: absolute; inset: 0 auto auto 0; max-width: none; transform-origin: 0 0; pointer-events: none; user-select: none; filter: var(--bp-diagram-filter); }
+.bp .pic svg { display: block; }
+.bp .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.bp .cards article, .bp .safeguards article, .bp .mod { border: 1px solid var(--bp-line); border-radius: 9px; padding: 14px; background: var(--bp-card); }
+.bp .cards p, .bp .safeguards p { margin-top: 6px; color: var(--bp-muted); line-height: 1.5; font-size: 0.92rem; }
+.bp .safeguards { display: grid; gap: 12px; margin-top: 14px; }
+.bp code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82em; }
+.bp .strip { margin-top: 14px; border: 1px solid var(--bp-line); border-radius: 9px; padding: 12px 14px; background: var(--bp-panel); }
+.bp .strip-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.85rem; margin-bottom: 9px; }
+.bp .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.bp .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--bp-line); border-radius: 6px; background: var(--bp-card); font-size: 0.82rem; color: var(--bp-muted); }
+.bp .pill code, .bp .mod-top code { color: var(--bp-ink); font-weight: 600; }
+.bp .mod-group { margin-top: 18px; }
+.bp .mod-group h3 { margin-bottom: 10px; }
+.bp .mod-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.bp .mod-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bp .mod-top code { color: var(--bp-link); }
+.bp .mod-lines { font-size: 0.76rem; color: var(--bp-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bp .mod-role { margin-top: 4px; font-size: 0.86rem; font-weight: 600; }
+.bp .mod p { margin-top: 5px; font-size: 0.86rem; line-height: 1.48; color: var(--bp-muted); }
+.bp footer { padding-block: 18px 26px; font-size: 0.87rem; color: var(--bp-muted); border-top: 1px solid var(--bp-line); margin-top: 12px; }
+.bp footer nav { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; }
+@media (max-width: 790px) {
+  .bp .layout { display: block; }
+  .bp aside { position: static; margin-bottom: 18px; }
+  .bp nav.sections { display: flex; flex-wrap: wrap; }
+  .bp nav.sections a { border: 1px solid var(--bp-line); }
+  .bp .canvas { height: 440px; }
+  .bp .cards, .bp .mod-list { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="bp" id="bp-root">
+<header class="page"><div><h1>How Blueprint Works</h1><p>Turn any system into one plain-English, interactive page: drawn in a real browser, checked for clean layout and plain wording, and ready to mount on a Progress Board or show inline in chat.</p></div><button type="button" class="theme-btn" id="themeToggle">Toggle theme</button></header>
+<div class="layout">
+<aside><nav class="sections" aria-label="Blueprint sections"><a href="#overview" data-view="overview">Overview: The Full Loop</a><a href="#render-and-check" data-view="render-and-check">1. Draw and Check</a><a href="#build-and-share" data-view="build-and-share">2. Assemble and Share</a><a href="#safeguards" data-view="safeguards">Key Safeguards</a><a href="#modules" data-view="modules">Major TypeScript Files</a></nav>
+<div class="legend" aria-label="Shape legend"><span><i class="swatch sw-stage"></i>Stage</span><span><i class="swatch sw-step"></i>Step</span><span><i class="swatch sw-worker"></i>Worker</span><span><i class="swatch sw-gate"></i>Check or decision</span><span><i class="swatch sw-terminal"></i>Start or outcome</span></div></aside>
+<main>
+<section class="view" id="overview">
+<h2>Overview: From Blank Page to Shared Blueprint</h2>
+<p class="lead">Four steps take a system from nothing to a page anyone can read: start a blank blueprint, draw it, assemble it, and check it.</p>
+<div class="frame">
+<div class="tools" role="toolbar" aria-label="Diagram controls"><button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button><button type="button" data-zoom="fit">Fit</button><output aria-label="Zoom level">100%</output></div>
+<div class="canvas" aria-label="Overview: The Full Loop diagram. Arrow keys pan, plus and minus zoom, zero fits."><img class="pic" data-w="852" data-h="640" src="views/01-overview.svg" width="852" height="640" alt="Someone who needs to explain a system starts a blank blueprint and fills every slot in plain words. Each diagram is drawn in a real browser; colliding labels send the author back. A clean layout is assembled into one offline page, and when every check passes the page goes to the Progress Board or inline in chat."></div>
+</div>
+<div class="cards"><article><h3>What happens</h3><p>The author describes the system once, in plain words. The tool draws the pictures, assembles the page and checks it, so the author spends time on meaning rather than layout.</p></article><article><h3>Why it matters</h3><p>The owner approves what the system does without reading code. One page holds the pictures, the reasons and the safeguards, and it looks the same everywhere it is shown.</p></article><article><h3>How edge cases are protected</h3><p>Nothing ships with a blank slot, a crossed line, a hidden file name or a private path. Each problem is named exactly, so the fix is quick.</p></article></div>
+<div class="strip"><div class="strip-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-view="modules">See all 11 files →</a></div><div class="pills"><span class="pill"><code>scripts/bp.ts</code><span>Runs the four commands</span></span><span class="pill"><code>scripts/lib/scaffold.ts</code><span>Starts a blank blueprint</span></span><span class="pill"><code>scripts/lib/spec.ts</code><span>Reads the one description</span></span></div></div>
+</section>
+<section class="view" id="render-and-check">
+<h2>1. Draw Every Picture and Check It</h2>
+<p class="lead">Each diagram is drawn by a real browser, then measured box by box and line by line before anyone sees it.</p>
+<div class="frame">
+<div class="tools" role="toolbar" aria-label="Diagram controls"><button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button><button type="button" data-zoom="fit">Fit</button><output aria-label="Zoom level">100%</output></div>
+<div class="canvas" aria-label="1. Draw and Check diagram. Arrow keys pan, plus and minus zoom, zero fits."><img class="pic" data-w="863" data-h="836" src="views/02-render-and-check.svg" width="863" height="836" alt="A diagram written as plain text is drawn by local Chrome. Every box and line is measured; any collision is named exactly and sent back to the author. Clean pictures are sized, named and tidied, then screened for jargon, blank slots and private details before the blueprint is ready to share."></div>
+</div>
+<div class="cards"><article><h3>What happens</h3><p>Local Chrome lays out each diagram, then every label, box and connecting line is measured. The finished picture is sized and named so zoom and Fit always centre it.</p></article><article><h3>Why it matters</h3><p>A picture with labels on top of each other or a line cutting through a box misleads the reader. Measuring in a real browser catches what the eye misses.</p></article><article><h3>How edge cases are protected</h3><p>If no browser is installed the tool says how to point it at one. Every collision names the exact labels involved, and stale pictures are caught when the text changes.</p></article></div>
+<div class="strip"><div class="strip-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-view="modules">See all 11 files →</a></div><div class="pills"><span class="pill"><code>scripts/lib/render.ts</code><span>Finds Chrome and measures collisions</span></span><span class="pill"><code>scripts/lib/browser.ts</code><span>Draws inside the browser</span></span><span class="pill"><code>scripts/lib/svg.ts</code><span>Finishes and re-checks pictures</span></span><span class="pill"><code>scripts/lib/text.ts</code><span>Screens for jargon</span></span><span class="pill"><code>scripts/lib/check.ts</code><span>Runs every check</span></span><span class="pill"><code>scripts/lib/privacy.ts</code><span>Blocks private paths and secrets</span></span></div></div>
+</section>
+<section class="view" id="build-and-share">
+<h2>2. Assemble One Page and Share It</h2>
+<p class="lead">One description and the finished pictures become a single offline page, plus a chat version with the pictures built in.</p>
+<div class="frame">
+<div class="tools" role="toolbar" aria-label="Diagram controls"><button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button><button type="button" data-zoom="fit">Fit</button><output aria-label="Zoom level">100%</output></div>
+<div class="canvas" aria-label="2. Assemble and Share diagram. Arrow keys pan, plus and minus zoom, zero fits."><img class="pic" data-w="1027" data-h="340" src="views/03-build-and-share.svg" width="1027" height="340" alt="One description of the whole system, the finished pictures and the counted lines of each listed file become an offline page with tabs and zoom. The Progress Board frames the page and tells it whether to show light or dark. A chat version with the pictures built in shows in place."></div>
+</div>
+<div class="cards"><article><h3>What happens</h3><p>The page gets a tab per diagram, three summary cards under each, a strip of the files behind each stage, and a full tab listing every major file with its size and job.</p></article><article><h3>Why it matters</h3><p>The same page works on the Progress Board, in a browser on its own and inline in chat, with no internet connection needed.</p></article><article><h3>How edge cases are protected</h3><p>The page only accepts theme messages from its own board, file sizes are counted from the real files rather than typed by hand, and a missing picture stops the build.</p></article></div>
+<div class="strip"><div class="strip-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-view="modules">See all 11 files →</a></div><div class="pills"><span class="pill"><code>scripts/lib/page.ts</code><span>Assembles both page versions</span></span><span class="pill"><code>scripts/lib/report.ts</code><span>Prints pass, fail and note lines</span></span></div></div>
+</section>
+<section class="view" id="safeguards">
+<h2>Key Safeguards</h2>
+<div class="safeguards"><article><h3>Real-browser layout check</h3><p>Every label, box and connecting line is measured in Chrome. Any overlap or crossing stops the draw step and names the exact labels involved.</p></article><article><h3>Plain words only</h3><p>File names, settings, status codes and code names are kept off the pictures and the summary text. They belong in the file strip and the file tab, shown as code.</p></article><article><h3>Nothing blank, nothing private</h3><p>Every slot must be filled, and no home folder path or secret may appear anywhere in the folder.</p></article><article><h3>Works offline, follows the board</h3><p>The page loads nothing from the internet and switches between light and dark only when its own Progress Board says so.</p></article><article><h3>Files listed are files that exist</h3><p>With a source folder named, every listed file must exist and its line count comes from the file itself.</p></article></div>
+</section>
+<section class="view" id="modules">
+<h2>Major TypeScript Files</h2>
+<p class="lead">11 major TypeScript files, 1,380 lines in all: the role of each and what it consists of.</p>
+<div class="mod-group"><h3>Entry point</h3><div class="mod-list"><article class="mod"><div class="mod-top"><code>scripts/bp.ts</code><span class="mod-lines">75 lines</span></div><div class="mod-role">Command router and exit codes</div><p>Parses <code>init</code>, <code>render</code>, <code>build</code> and <code>check</code> with <code>node:util</code> argument parsing, prints plain or JSON results, and exits 0 on pass, 1 on fail and 2 on a usage error.</p></article></div></div>
+<div class="mod-group"><h3>Description and starting point</h3><div class="mod-list"><article class="mod"><div class="mod-top"><code>scripts/lib/spec.ts</code><span class="mod-lines">189 lines</span></div><div class="mod-role">Reads and validates the description</div><p>The <code>Blueprint</code> types and a field reader that names every wrong field in <code>blueprint.json</code>, plus the list of every file a page names.</p></article><article class="mod"><div class="mod-top"><code>scripts/lib/scaffold.ts</code><span class="mod-lines">22 lines</span></div><div class="mod-role">Starts a blank blueprint</div><p>Copies the description and starter diagram templates, filling in the title when one is given and refusing to overwrite an existing folder.</p></article></div></div>
+<div class="mod-group"><h3>Drawing and measuring</h3><div class="mod-list"><article class="mod"><div class="mod-top"><code>scripts/lib/render.ts</code><span class="mod-lines">201 lines</span></div><div class="mod-role">Browser drawing and collision geometry</div><p>Finds Chrome or Playwright Chromium, runs the pinned Mermaid CLI with the ELK layout, and computes label overlaps and connector crossings from the measured boxes and sampled line points.</p></article><article class="mod"><div class="mod-top"><code>scripts/lib/browser.ts</code><span class="mod-lines">67 lines</span></div><div class="mod-role">Runs inside the Mermaid CLI package</div><p>Loads Mermaid&#39;s own renderer and Puppeteer, draws each diagram with a unique picture id, and collects every box and sampled connector point from the live page.</p></article><article class="mod"><div class="mod-top"><code>scripts/lib/svg.ts</code><span class="mod-lines">144 lines</span></div><div class="mod-role">Finishes and re-checks pictures</div><p>Adds explicit size and a title, swaps the forbidden document role and <code>!important</code> rules, and re-reads node and label boxes from the markup for the static overlap check.</p></article></div></div>
+<div class="mod-group"><h3>Page and checks</h3><div class="mod-list"><article class="mod"><div class="mod-top"><code>scripts/lib/page.ts</code><span class="mod-lines">378 lines</span></div><div class="mod-role">Assembles the page</div><p>Writes the standalone page with tabs, legend, zoom, pan, the board theme handshake, the per-stage file strip and the file tab, and the T3 chat fragment with the pictures inlined.</p></article><article class="mod"><div class="mod-top"><code>scripts/lib/check.ts</code><span class="mod-lines">129 lines</span></div><div class="mod-role">Every file-based check</div><p>Validates the description, blank slots, pictures, staleness, page wiring, plain wording outside <code>&lt;code&gt;</code>, privacy, and whether listed files exist under the source folder.</p></article><article class="mod"><div class="mod-top"><code>scripts/lib/text.ts</code><span class="mod-lines">68 lines</span></div><div class="mod-role">Plain-English screening</div><p>Finds file paths, code names, settings flags, status codes and commit ids in reader-facing text, and reads labels out of diagram source.</p></article><article class="mod"><div class="mod-top"><code>scripts/lib/privacy.ts</code><span class="mod-lines">36 lines</span></div><div class="mod-role">Keeps the folder shareable</div><p>Scans every text file for home folder paths and common secret patterns without ever printing the matched value.</p></article><article class="mod"><div class="mod-top"><code>scripts/lib/report.ts</code><span class="mod-lines">71 lines</span></div><div class="mod-role">One result shape</div><p>Collects <code>ok</code>, <code>FAIL</code> and <code>note</code> lines, turns notes into failures under the strict setting, and renders the closing result line.</p></article></div></div>
+</section>
+</main>
+</div>
+<footer><p>Written for the person who approves the system, not the person who builds it. Every engineering detail lives in the Major TypeScript Files tab and the skill&#39;s own guide.</p><nav aria-label="Engineering documents"><a href="../SKILL.md">Skill guide</a></nav></footer>
+</div>
+<script>
+(() => {
+const STANDALONE = true;
+const root = document.getElementById("bp-root");
+function applyTheme(theme) {
+  if (theme !== "light" && theme !== "dark") return;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
+}
+document.getElementById("themeToggle")?.addEventListener("click", () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+const askedTheme = new URLSearchParams(window.location.search).get("theme");
+if (window.parent !== window) {
+  window.addEventListener("message", (event) => {
+    if (event.origin !== window.location.origin) return;
+    if (event.data?.type === "foreman-live") applyTheme(event.data.theme);
+  });
+  window.parent.postMessage({ type: "foreman-ready" }, window.location.origin);
+} else if (askedTheme !== "light" && askedTheme !== "dark") {
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (event) => applyTheme(event.matches ? "dark" : "light"));
+}
+function setupDiagram(view) {
+  const tools = view.querySelector(".tools");
+  const canvas = view.querySelector(".canvas");
+  const picture = canvas.querySelector(".pic");
+  const output = tools.querySelector("output");
+  const width = Number(picture.dataset.w);
+  const height = Number(picture.dataset.h);
+  const pointers = new Map();
+  let x = 0, y = 0, scale = 1, fitted = true;
+  canvas.tabIndex = 0;
+  picture.style.width = width + "px";
+  picture.style.height = height + "px";
+  function draw() {
+    picture.style.transform = "translate(" + x + "px, " + y + "px) scale(" + scale + ")";
+    output.value = Math.round(scale * 100) + "%";
+  }
+  function fit() {
+    if (!canvas.clientWidth) return;
+    scale = Math.min(1, (canvas.clientWidth - 24) / width, (canvas.clientHeight - 24) / height);
+    x = (canvas.clientWidth - width * scale) / 2;
+    y = (canvas.clientHeight - height * scale) / 2;
+    fitted = true;
+    draw();
+  }
+  function zoom(factor, anchorX = canvas.clientWidth / 2, anchorY = canvas.clientHeight / 2) {
+    const next = Math.min(4, Math.max(0.1, scale * factor));
+    x = anchorX - ((anchorX - x) * next) / scale;
+    y = anchorY - ((anchorY - y) * next) / scale;
+    scale = next;
+    fitted = false;
+    draw();
+  }
+  function pan(dx, dy) { x += dx; y += dy; fitted = false; draw(); }
+  function point(event) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+  tools.addEventListener("click", (event) => {
+    const action = event.target.closest("button")?.dataset.zoom;
+    if (action === "fit") fit();
+    if (action === "in") zoom(1.25);
+    if (action === "out") zoom(0.8);
+  });
+  canvas.addEventListener("wheel", (event) => {
+    if (document.activeElement !== canvas && !event.ctrlKey) return;
+    event.preventDefault();
+    const anchor = point(event);
+    zoom(Math.exp(-event.deltaY * 0.002), anchor.x, anchor.y);
+  }, { passive: false });
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || pointers.size >= 2) return;
+    canvas.focus({ preventScroll: true });
+    canvas.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, point(event));
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    const before = pointers.get(event.pointerId);
+    if (!before) return;
+    const after = point(event);
+    const other = [...pointers.entries()].find(([id]) => id !== event.pointerId)?.[1];
+    pointers.set(event.pointerId, after);
+    if (other) {
+      const d1 = Math.hypot(before.x - other.x, before.y - other.y);
+      const d2 = Math.hypot(after.x - other.x, after.y - other.y);
+      zoom(d2 / Math.max(1, d1), (before.x + other.x) / 2, (before.y + other.y) / 2);
+      pan((after.x - before.x) / 2, (after.y - before.y) / 2);
+    } else pan(after.x - before.x, after.y - before.y);
+  });
+  canvas.addEventListener("lostpointercapture", (event) => pointers.delete(event.pointerId));
+  canvas.addEventListener("keydown", (event) => {
+    const actions = { ArrowLeft: () => pan(-32, 0), ArrowRight: () => pan(32, 0), ArrowUp: () => pan(0, -32), ArrowDown: () => pan(0, 32), "+": () => zoom(1.25), "=": () => zoom(1.25), "-": () => zoom(0.8), "0": fit };
+    if (!Object.hasOwn(actions, event.key)) return;
+    event.preventDefault();
+    actions[event.key]();
+  });
+  new ResizeObserver(() => { if (fitted) fit(); }).observe(canvas);
+  fit();
+}
+for (const view of root.querySelectorAll(".view")) if (view.querySelector(".canvas")) setupDiagram(view);
+const links = [...root.querySelectorAll("nav.sections a")];
+function show(id) {
+  const active = links.find((link) => link.dataset.view === id) ?? links[0];
+  for (const link of links) {
+    root.querySelector("#" + link.dataset.view).hidden = link !== active;
+    if (link === active) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  }
+}
+root.addEventListener("click", (event) => {
+  const link = event.target.closest("a[data-view]");
+  if (!link) return;
+  event.preventDefault();
+  show(link.dataset.view);
+  if (STANDALONE) history.replaceState(null, "", "#" + link.dataset.view);
+});
+if (STANDALONE) window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+show(STANDALONE ? location.hash.slice(1) : "");
+})();
+</script>
+</body>
+</html>

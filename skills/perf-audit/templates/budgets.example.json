@@ -1,0 +1,51 @@
+{
+  "bundle": {
+    "files": [
+      {
+        "path": "dist/worker-entry.js",
+        "maxRawBytes": 4400000,
+        "maxGzipBytes": 1220000,
+        "requireMinified": true
+      }
+    ]
+  },
+  "shards": {
+    "timings": "scripts/ci-engine-timings.json",
+    "include": ["engine/**/*.test.ts"],
+    "exclude": ["engine/copy-*", "engine/compare/*"],
+    "shardCount": 4,
+    "maxSpreadMs": 15000,
+    "maxUntrackedFiles": 25
+  },
+  "routes": {
+    "command": ["node", "scripts/perf-probe/engine-routes.ts"],
+    "sharedWatchPaths": [
+      "schema/**",
+      "engine/next-connection.ts",
+      "engine/partner-auth.ts",
+      "engine/reader.ts",
+      "scripts/perf-probe/**"
+    ],
+    "groups": {
+      "deals": {
+        "watchPaths": ["engine/deals/**"],
+        "routes": {
+          "list": {
+            "maxDriverCalls": 8,
+            "maxGzipBytes": 65000,
+            "requireJitOff": true,
+            "maxSharedBuffers": 25000,
+            "maxSubplanLoops": 400
+          }
+        }
+      }
+    }
+  },
+  "static": {
+    "codeProbe": {
+      "path": "scripts/code-probe/code-probe.mjs",
+      "probes": ["P15", "P16", "P22"],
+      "baseline": ".code-audit-baseline.json"
+    }
+  }
+}

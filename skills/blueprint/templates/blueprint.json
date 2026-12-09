@@ -1,0 +1,37 @@
+{
+  "title": "{{fill: title}}",
+  "subtitle": "{{fill: one or two sentences on what this system does for the reader}}",
+  "footer": "{{fill: who this page is for and where the engineering detail lives}}",
+  "views": [
+    {
+      "id": "overview",
+      "navLabel": "Overview",
+      "title": "{{fill: overview heading}}",
+      "lead": "{{fill: one sentence on the whole loop}}",
+      "diagram": "views/01-overview.mmd",
+      "alt": "{{fill: the diagram read aloud as one or two sentences}}",
+      "cards": {
+        "what": "{{fill: what happens, in the reader's words}}",
+        "why": "{{fill: why it matters to the reader}}",
+        "edgeCases": "{{fill: how the edge cases are protected}}"
+      },
+      "files": [
+        { "path": "{{fill: scripts/main.ts}}", "summary": "{{fill: a few words on its job here}}" }
+      ]
+    }
+  ],
+  "safeguards": [
+    { "title": "{{fill: a safeguard}}", "detail": "{{fill: what it stops, in plain words}}" }
+  ],
+  "modules": [
+    {
+      "group": "{{fill: group name}}",
+      "items": [
+        { "path": "{{fill: scripts/main.ts}}", "role": "{{fill: its role}}", "consists": "{{fill: what it consists of; wrap code names in backticks}}" }
+      ]
+    }
+  ],
+  "links": [
+    { "label": "README", "href": "{{fill: ../README.md}}" }
+  ]
+}

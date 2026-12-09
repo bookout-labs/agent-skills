@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="color-scheme" content="light dark">
+	<title>Time Warp — How It Works Blueprint</title>
+	<script>
+		(() => {
+			const asked = new URLSearchParams(window.location.search).get("theme");
+			const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+			const theme = asked === "light" || asked === "dark" ? asked : dark ? "dark" : "light";
+			document.documentElement.dataset.theme = theme;
+			document.documentElement.style.colorScheme = theme;
+		})();
+	</script>
+	<style>
+		:root {
+			--ink: #172939; --muted-ink: #435d6f; --line: #cbd9e2; --page: #ffffff; --panel: #f4f8fb; --card: #f8fbfd;
+			--canvas-dot: #d9e4eb; --diagram: #ffffff; --diagram-filter: none; --button: #ffffff; --hover: #e7f1f7;
+			--link: #184f68; --focus: #196482; --active-bg: #dcebf8; --active-ink: #172939;
+			font-family: system-ui, -apple-system, sans-serif; color: var(--ink);
+		}
+		:root[data-theme="dark"] {
+			--ink: #e8f0f5; --muted-ink: #b5c7d3; --line: #3b4f60; --page: #141d27; --panel: #1b2733; --card: #1b2733;
+			--canvas-dot: #2a3a48; --diagram: #1a1a1a; --diagram-filter: invert(0.9) hue-rotate(180deg); --button: #22313f;
+			--hover: #2b3e4f; --link: #a7d8f1; --focus: #a7d8f1; --active-bg: #274157; --active-ink: #e8f0f5;
+		}
+		* { box-sizing: border-box; }
+		[hidden] { display: none !important; }
+		html, body { background: var(--page); }
+		body { margin: 0; padding-inline: 16px; color: var(--ink); }
+		main { max-width: 1240px; margin: 0 auto; }
+		header.page { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; padding-block: 28px 20px; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
+		h1, h2, h3, p { margin: 0; }
+		h1 { font-size: clamp(1.65rem, 4vw, 2.45rem); line-height: 1.1; letter-spacing: -0.04em; }
+		h2 { font-size: 1.35rem; letter-spacing: -0.02em; }
+		h3 { font-size: 0.95rem; }
+		header.page p, .view > p { margin-top: 10px; color: var(--muted-ink); line-height: 1.55; max-width: 68ch; }
+		.theme-btn { min-height: 36px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; background: var(--button); color: var(--ink); font: inherit; font-size: 0.86rem; cursor: pointer; }
+		.theme-btn:hover { background: var(--hover); }
+		a { color: var(--link); text-underline-offset: 0.2em; }
+		:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+		.layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 28px; }
+		nav.sections { align-self: start; position: sticky; top: 16px; display: grid; gap: 6px; }
+		nav.sections a { display: block; border-radius: 6px; padding: 9px 11px; font-size: 0.9rem; text-decoration: none; color: var(--ink); }
+		nav.sections a:hover { background: var(--hover); }
+		nav.sections a[aria-current="location"] { background: var(--active-bg); color: var(--active-ink); font-weight: 600; }
+		.legend { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 0.8rem; color: var(--muted-ink); }
+		.legend span { display: inline-flex; align-items: center; gap: 6px; }
+		.swatch { width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid; display: inline-block; }
+		.sw-stage { background: #dcebf8; border-color: #315675; }
+		.sw-step { background: #edf3f8; border-color: #597187; }
+		.sw-worker { background: #d7f0e8; border-color: #357369; border-radius: 99px; }
+		.sw-gate { background: #fff0c9; border-color: #89641f; }
+		.sw-term { background: #f0f0f0; border-color: #666666; border-radius: 99px; }
+		.view { margin-bottom: 28px; }
+		.frame { margin-top: 14px; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--diagram); }
+		.diagram-tools { display: flex; gap: 7px; align-items: center; padding: 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+		.diagram-tools button { min-width: 44px; min-height: 36px; border: 1px solid var(--line); border-radius: 5px; padding-inline: 9px; color: var(--ink); background: var(--button); cursor: pointer; font: inherit; font-size: 0.88rem; }
+		.diagram-tools button:hover { background: var(--hover); }
+		.diagram-tools output { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted-ink); font-size: 0.82rem; }
+		.canvas { position: relative; height: 560px; overflow: hidden; background: radial-gradient(var(--canvas-dot) 1px, transparent 1px) 0 0 / 18px 18px; cursor: grab; touch-action: none; }
+		.canvas:active { cursor: grabbing; }
+		.canvas img { position: absolute; inset: 0 auto auto 0; max-width: none; transform-origin: 0 0; pointer-events: none; user-select: none; filter: var(--diagram-filter); }
+		.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+		.cards article { border: 1px solid var(--line); border-radius: 9px; padding: 14px; background: var(--card); }
+		.cards p { margin-top: 6px; color: var(--muted-ink); line-height: 1.5; font-size: 0.92rem; }
+		.safeguards { display: grid; gap: 12px; margin-top: 14px; }
+		.safeguards article { border: 1px solid var(--line); border-radius: 9px; padding: 14px 16px; background: var(--card); }
+		.safeguards p { margin-top: 6px; color: var(--muted-ink); line-height: 1.55; font-size: 0.93rem; }
+		footer { padding-block: 20px 28px; font-size: 0.87rem; color: var(--muted-ink); border-top: 1px solid var(--line); margin-top: 12px; }
+		@media (max-width: 790px) {
+			.layout { display: block; }
+			nav.sections { position: static; display: flex; flex-wrap: wrap; margin-bottom: 18px; }
+			nav.sections a { border: 1px solid var(--line); }
+			.canvas { height: 440px; }
+			.cards { grid-template-columns: 1fr; }
+		}
+	
+		.under-hood { margin-top: 14px; border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; background: var(--panel); }
+		.uh-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.85rem; margin-bottom: 9px; }
+		.file-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+		.file-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-size: 0.82rem; color: var(--muted-ink); }
+		.file-pill code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; color: var(--ink); font-weight: 600; }
+		.mod-group { margin-top: 18px; }
+		.mod-group h3 { font-size: 0.96rem; margin-bottom: 10px; color: var(--ink); }
+		.mod-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+		.mod-card { border: 1px solid var(--line); border-radius: 9px; padding: 13px 15px; background: var(--card); }
+		.mod-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+		.mod-top code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.84rem; font-weight: 650; color: var(--link); }
+		.mod-lines { font-size: 0.76rem; color: var(--muted-ink); font-variant-numeric: tabular-nums; }
+		.mod-role { margin-top: 4px; font-size: 0.86rem; font-weight: 600; color: var(--ink); }
+		.mod-card p { margin-top: 5px; font-size: 0.86rem; line-height: 1.48; color: var(--muted-ink); }
+		@media (max-width: 790px) { .mod-list { grid-template-columns: 1fr; } }
+	</style>
+</head>
+<body>
+	<main>
+		<header class="page">
+			<div>
+				<h1>How Time Warp Works</h1>
+				<p>Build a large feature as one coordinated batch from a single owner-approved blueprint — parallel build lanes, backward-derived proof, one whole-design review, one fix round, and one clean merge.</p>
+			</div>
+			<button type="button" class="theme-btn" id="themeToggle">Toggle theme</button>
+		</header>
+		<div class="layout">
+			<aside>
+				<nav class="sections" aria-label="Blueprint sections">
+					<a href="#overview" aria-current="location">Overview: Full Loop</a>
+					<a href="#gate1">1. Gate 1 — Draw &amp; Approve</a>
+					<a href="#build">2. Parallel Build Lanes</a>
+					<a href="#gate2">3. Gate 2 — Backward Trace</a>
+					<a href="#gate3">4. Gate 3 — Review &amp; Merge</a>
+					<a href="#safeguards">Key Safeguards</a>
+					<a href="#modules">Major TypeScript Files</a>
+				</nav>
+				<div class="legend" aria-label="Shape legend">
+					<span><i class="swatch sw-stage"></i>Stage</span>
+					<span><i class="swatch sw-step"></i>Step</span>
+					<span><i class="swatch sw-worker"></i>Fresh worker</span>
+					<span><i class="swatch sw-gate"></i>Gate / hard stop</span>
+					<span><i class="swatch sw-term"></i>Start / outcome</span>
+				</div>
+			</aside>
+			<div>
+				<section class="view" id="overview">
+					<h2>Overview: The Full Time-Warp Loop</h2>
+					<p>One approved drawing drives parallel build lanes, a single-pass synthetic check, one cross-family review, and one clean release — with three hard stops that never skip or merge together.</p>
+					<div class="frame">
+						<div class="diagram-tools" role="toolbar" aria-label="Diagram controls">
+							<button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+							<button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+							<button type="button" data-zoom="fit">Fit</button>
+							<output aria-label="Zoom level">100%</output>
+						</div>
+						<div class="canvas" role="application" aria-label="Overview diagram. Arrow keys pan, plus and minus zoom, zero fits.">
+							<img src="views/01-overview.svg" alt="The owner shares a large goal, approves the Gate 1 drawing, parallel builders and a backward trace writer work at the same time, the trace settles at Gate 2, one synthetic run checks the combined build, one cross-family review and single fix round resolve real defects, and the owner authorizes the exact final commit at Gate 3 before one clean pull request ships live.">
+						</div>
+					</div>
+					<div class="cards">
+						<article><h3>What happens</h3><p>Instead of ten scattered pull requests and endless back-and-forth reviews, the whole feature is drawn first, built in parallel lanes, verified against one agreed trace, reviewed once as a whole, and shipped together.</p></article>
+						<article><h3>Why it matters</h3><p>You approve intent in plain English up front and authorize one verified final release at the end — cutting wall-clock time while keeping full control without reading raw code diffs.</p></article>
+						<article><h3>How edge cases are protected</h3><p>Three mechanical hard stops block forward progress until every required check passes, and the live Progress Board mirrors every stage, worker, and decision card in real time.</p></article>
+					</div>
+				<div class="under-hood"><div class="uh-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-jump-modules="1">See all 14 modules →</a></div><div class="file-pills"><span class="file-pill"><code>scripts/tw.ts</code><span>CLI router for all 7 checks</span></span><span class="file-pill"><code>scripts/lib/gate1.ts</code><span>Gate 1 drawing check</span></span><span class="file-pill"><code>scripts/lib/proof.ts</code><span>Two-key builder guard</span></span><span class="file-pill"><code>scripts/lib/trace.ts</code><span>Gate 2 trace & rerun check</span></span><span class="file-pill"><code>scripts/lib/review.ts</code><span>Gate 3 review & scope lock</span></span><span class="file-pill"><code>scripts/lib/report.ts</code><span>Shared fail vs. note engine</span></span></div></div>
+				</section>
+
+				<section class="view" id="gate1" hidden>
+					<h2>1. Gate 1 — Draw, Prove &amp; Approve (Hard Stop 1)</h2>
+					<p>A dedicated designer maps the entire feature and proves how it compares to today's codebase before a single line of product code is written.</p>
+					<div class="frame">
+						<div class="diagram-tools" role="toolbar" aria-label="Diagram controls">
+							<button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+							<button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+							<button type="button" data-zoom="fit">Fit</button>
+							<output aria-label="Zoom level">100%</output>
+						</div>
+						<div class="canvas" role="application" aria-label="Gate 1 diagram. Arrow keys pan, plus and minus zoom, zero fits.">
+							<img src="views/02-gate1-drawing.svg" alt="A dedicated designer creates the plain-English interactive blueprint and compares it to today's codebase. Mechanical checks verify the starting baseline, run three deliberate failure tests, and check disjoint lanes and privacy before stopping for owner approval.">
+						</div>
+					</div>
+					<div class="cards">
+						<article><h3>What happens</h3><p>The designer builds the interactive blueprint, lists every difference against today's app in a keep-or-drop table, and proves the starting baseline with mechanical checks before asking for your approval.</p></article>
+						<article><h3>Why it matters</h3><p>Catching a misunderstood flow or missing rule on a drawing takes minutes; catching it after six builders write code costs hours and creates messy rework.</p></article>
+						<article><h3>How edge cases are protected</h3><p>Three deliberate failure tests prove the baseline check can actually catch mistakes, lane ownership checks stop two workers from editing the same file, and privacy scans keep real client data out.</p></article>
+					</div>
+				<div class="under-hood"><div class="uh-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-jump-modules="1">See all 14 modules →</a></div><div class="file-pills"><span class="file-pill"><code>scripts/lib/scaffold.ts</code><span>Creates drawing folder</span></span><span class="file-pill"><code>scripts/lib/gate1.ts</code><span>Runs all Gate 1 checks + digest</span></span><span class="file-pill"><code>scripts/lib/probes.ts</code><span>Base probes + 3 failure tests</span></span><span class="file-pill"><code>scripts/lib/grep-worker.ts</code><span>Parallel probe workers</span></span><span class="file-pill"><code>scripts/lib/plan.ts</code><span>Disjoint lanes & slice order</span></span><span class="file-pill"><code>scripts/lib/blueprint.ts</code><span>SVG overlaps, theme & jargon</span></span><span class="file-pill"><code>scripts/lib/privacy.ts</code><span>Private data & secret scan</span></span></div></div>
+				</section>
+
+				<section class="view" id="build" hidden>
+					<h2>2. Parallel Build Lanes &amp; Integration</h2>
+					<p>Fresh builders verify your Gate 1 approval before touching any file, build disjoint lanes at the same time, and merge once into one integrated candidate.</p>
+					<div class="frame">
+						<div class="diagram-tools" role="toolbar" aria-label="Diagram controls">
+							<button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+							<button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+							<button type="button" data-zoom="fit">Fit</button>
+							<output aria-label="Zoom level">100%</output>
+						</div>
+						<div class="canvas" role="application" aria-label="Parallel build diagram. Arrow keys pan, plus and minus zoom, zero fits.">
+							<img src="views/03-parallel-build.svg" alt="The approved drawing splits into disjoint file lanes. Each builder runs a two-key proof check and refuses to edit if approval is missing. Verified builders work in parallel, log any undrawn choices for the owner while finishing drawn work, then combine into one integration branch and run the full suite once.">
+						</div>
+					</div>
+					<div class="cards">
+						<article><h3>What happens</h3><p>Large builds split across two or three lanes with exclusive file ownership. There are no per-slice code reviews — builders stay focused, then merge onto one integration branch where the full suite runs once.</p></article>
+						<article><h3>Why it matters</h3><p>Parallel lanes cut build time two to three times while keeping each worker fresh and focused, and skipping per-slice review churn eliminates wasted rounds.</p></article>
+						<article><h3>How edge cases are protected</h3><p>A two-key check makes every builder refuse to edit anything without verified owner approval, and any undrawn question is logged with options instead of silently guessed.</p></article>
+					</div>
+				<div class="under-hood"><div class="uh-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-jump-modules="1">See all 14 modules →</a></div><div class="file-pills"><span class="file-pill"><code>scripts/lib/proof.ts</code><span>Two-key approval verification</span></span><span class="file-pill"><code>scripts/lib/plan.ts</code><span>Exclusive lane file ownership</span></span><span class="file-pill"><code>scripts/lib/git.ts</code><span>Pinned commit & ancestry check</span></span></div></div>
+				</section>
+
+				<section class="view" id="gate2" hidden>
+					<h2>3. Gate 2 — Backward Expected Trace &amp; Single-Pass Run (Hard Stop 2)</h2>
+					<p>While builders work, two independent agents reverse-engineer what the finished feature must produce from the drawing alone, so one test run surfaces every bug together.</p>
+					<div class="frame">
+						<div class="diagram-tools" role="toolbar" aria-label="Diagram controls">
+							<button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+							<button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+							<button type="button" data-zoom="fit">Fit</button>
+							<output aria-label="Zoom level">100%</output>
+						</div>
+						<div class="canvas" role="application" aria-label="Gate 2 diagram. Arrow keys pan, plus and minus zoom, zero fits.">
+							<img src="views/04-gate2-trace.svg" alt="A fresh trace writer starts from the final outcome and works backward from the approved drawing to define every step and checked stand-in. A fresh trace checker audits every row until settled at Hard Stop 2. Then the integrated build runs the scenario once, applying checked stand-ins on any failure so every remaining step still runs.">
+						</div>
+					</div>
+					<div class="cards">
+						<article><h3>What happens</h3><p>A fresh writer works backward from the final outcome using only the approved drawing, a second agent checks every row, and then the combined build runs through the scenario once from start to finish.</p></article>
+						<article><h3>Why it matters</h3><p>Deriving expectations from the drawing — never from the builder's code — prevents grading your own homework, and stand-ins let one pass expose every defect at once.</p></article>
+						<article><h3>How edge cases are protected</h3><p>Hard Stop 2 blocks the run until every disagreement between writer and checker is settled, and failures after a stand-in are tagged separately from first-cause defects.</p></article>
+					</div>
+				<div class="under-hood"><div class="uh-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-jump-modules="1">See all 14 modules →</a></div><div class="file-pills"><span class="file-pill"><code>scripts/lib/trace.ts</code><span>Trace row & run-log parser</span></span><span class="file-pill"><code>scripts/lib/markdown.ts</code><span>Extracts rows, fields & tables</span></span><span class="file-pill"><code>scripts/lib/gate1.ts</code><span>Cross-checks drawn step IDs</span></span></div></div>
+				</section>
+
+				<section class="view" id="gate3" hidden>
+					<h2>4. Gate 3 — Whole-Design Review, Fix Once &amp; Merge (Hard Stop 3)</h2>
+					<p>One fresh reviewer from another model family audits the entire build, findings are weighed mechanically, real defects are fixed once under a strict scope lock, and you authorize the exact final commit.</p>
+					<div class="frame">
+						<div class="diagram-tools" role="toolbar" aria-label="Diagram controls">
+							<button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+							<button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+							<button type="button" data-zoom="fit">Fit</button>
+							<output aria-label="Zoom level">100%</output>
+						</div>
+						<div class="canvas" role="application" aria-label="Gate 3 diagram. Arrow keys pan, plus and minus zoom, zero fits.">
+							<img src="views/05-gate3-review-merge.svg" alt="A fresh cross-family reviewer audits the whole build and synthetic run log. Every finding is weighed by path, likelihood, and cost: rare or unproven items stay as notes, while real defects go through a scope lock into one fix round, independent verification, and an unaided rerun. At Hard Stop 3 the owner authorizes the exact head, a bot pull request is approved with a signed receipt, and the merge queue ships it live.">
+						</div>
+					</div>
+					<div class="cards">
+						<article><h3>What happens</h3><p>One independent reviewer inspects the whole feature at once. Every finding is weighed by real path, likelihood, and cost; only real fixes enter a single fix round, followed by an unaided rerun and your final merge approval.</p></article>
+						<article><h3>Why it matters</h3><p>Eliminates endless review ping-pong over 0.001% hypotheticals while ensuring the exact commit you authorize is the exact commit GitHub merges.</p></article>
+						<article><h3>How edge cases are protected</h3><p>A scope lock forbids fixes from sneaking in undrawn fields, flags, guards, or retries; notes never start fix rounds; and any push after approval automatically cancels approval in GitHub.</p></article>
+					</div>
+				<div class="under-hood"><div class="uh-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-jump-modules="1">See all 14 modules →</a></div><div class="file-pills"><span class="file-pill"><code>scripts/lib/review.ts</code><span>Weighed findings & scope lock</span></span><span class="file-pill"><code>scripts/lib/trace.ts</code><span>Unaided rerun enforcement</span></span><span class="file-pill"><code>scripts/lib/report.ts</code><span>Blocks on fail, keeps notes</span></span></div></div>
+				</section>
+
+				<section class="view" id="safeguards" hidden>
+					<h2>Key Safeguards Built Into Time Warp</h2>
+					<p>Every rule below is enforced by a mechanical check or GitHub setting — never left to memory or prose alone.</p>
+					<div class="safeguards">
+						<article><h3>Three Hard Stops That Never Merge</h3><p>Gate 1 stops for owner drawing approval, Gate 2 stops until the backward expected trace is settled, and Gate 3 stops for owner merge authorization on the exact verified commit.</p></article>
+						<article><h3>Two-Key Gate 1 Proof</h3><p>Every builder verifies the owner's approved drawing commit before editing a single file. If the proof is blank, tampered, or missing from its history, the builder stops immediately without changing anything.</p></article>
+						<article><h3>Mechanical Weighing of Findings</h3><p>Every review finding must state its concrete path, likelihood, and cost. Rare, cheap, or unproven items automatically become pull request notes and can never trigger a fix round.</p></article>
+						<article><h3>Strict Fix Scope Lock &amp; Round Cap</h3><p>A fix round may never invent undrawn saved fields, flags, guards, retries, or halts. If a defect needs a design change, it routes back to the owner instead of silently growing scope, and repeat loops halt after three rounds.</p></article>
+						<article><h3>Bot Pull Requests &amp; Pinned Approvals</h3><p>Workers open pull requests under a dedicated bot identity while your account approves the exact reviewed commit with a recorded builder/reviewer family receipt. Any new push automatically dismisses approval until re-verified.</p></article>
+					</div>
+				</section>
+
+				
+				<section class="view" id="modules" hidden>
+					<h2>Major TypeScript Files &amp; What They Consist Of</h2>
+					<p>Every mechanical check in Time Warp runs on zero-dependency native TypeScript (14 files, 2,077 lines total) with 241 passing self-tests.</p>
+					
+  <div class="mod-group">
+    <h3>Entrypoint & Scaffolding</h3>
+    <div class="mod-list">
+      
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/tw.ts</code><span class="mod-lines">127 lines</span></div>
+          <div class="mod-role">CLI router & exit-code contract</div>
+          <p>Parses flags for all 7 subcommands (init, lock, check-gate1, check-proof, check-trace, check-review, check-fix), formats plain or JSON output, and enforces exit codes 0 (pass), 1 (fail), and 2 (usage error).</p>
+        </article>
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/scaffold.ts</code><span class="mod-lines">53 lines</span></div>
+          <div class="mod-role">Drawing folder generator</div>
+          <p>Copies the 10-file drawing template with unfilled slot markers, derives a step prefix, and pins the default branch base commit.</p>
+        </article>
+    </div>
+  </div>
+
+  <div class="mod-group">
+    <h3>Gate 1 — Drawing, Probes, Plan & Blueprint</h3>
+    <div class="mod-list">
+      
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/gate1.ts</code><span class="mod-lines">163 lines</span></div>
+          <div class="mod-role">Master Gate 1 orchestrator</div>
+          <p>Checks all 7 prose docs, unfilled slots, stable step IDs, probes, plan, blueprint, and privacy, then computes the deterministic drawing tree digest receipt.</p>
+        </article>
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/probes.ts</code><span class="mod-lines">269 lines</span></div>
+          <div class="mod-role">Base probe & 3 negative-control engine</div>
+          <p>Parses the probe fence, checks lock hashes, runs base repository checks, and automatically executes the 3 deliberate failure tests (inverted row, missing fence, dropped row).</p>
+        </article>
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/grep-worker.ts</code><span class="mod-lines">27 lines</span></div>
+          <div class="mod-role">Parallel worker-thread runner</div>
+          <p>Runs git pattern searches in parallel across CPU cores so large drawings verify in under a second.</p>
+        </article>
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/plan.ts</code><span class="mod-lines">216 lines</span></div>
+          <div class="mod-role">Parallel lane & slice validator</div>
+          <p>Validates base commit pin, exclusive file ownership across lanes, acyclic slice dependencies, and full step coverage.</p>
+        </article>
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/blueprint.ts</code><span class="mod-lines">255 lines</span></div>
+          <div class="mod-role">Visual blueprint auditor</div>
+          <p>Checks offline self-containment, Progress Board theme-sync handshake, SVG shape overlap detection, and plain-English jargon screening.</p>
+        </article>
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/privacy.ts</code><span class="mod-lines">57 lines</span></div>
+          <div class="mod-role">Public-repo privacy scanner</div>
+          <p>Scans drawing files for private markers, tokens or secrets, and hardcoded local home paths.</p>
+        </article>
+    </div>
+  </div>
+
+  <div class="mod-group">
+    <h3>Parallel Build — Two-Key Approval Guard</h3>
+    <div class="mod-list">
+      
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/proof.ts</code><span class="mod-lines">117 lines</span></div>
+          <div class="mod-role">Builder two-key refusal check</div>
+          <p>Reads the Gate 1 Proof block on every slice brief, verifies approved commit ancestry and receipt digest, and halts with a blocked status if anything is missing or tampered.</p>
+        </article>
+    </div>
+  </div>
+
+  <div class="mod-group">
+    <h3>Gate 2 — Backward Trace & Single-Pass Run</h3>
+    <div class="mod-list">
+      
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/trace.ts</code><span class="mod-lines">198 lines</span></div>
+          <div class="mod-role">Expected trace & run-log verifier</div>
+          <p>Parses backward-derived trace rows and run logs, checks drawing citations, saved fields, effects, stand-ins, checker agreement, and enforces clean unaided reruns.</p>
+        </article>
+    </div>
+  </div>
+
+  <div class="mod-group">
+    <h3>Gate 3 — Review Weighing & Fix Scope Lock</h3>
+    <div class="mod-list">
+      
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/review.ts</code><span class="mod-lines">174 lines</span></div>
+          <div class="mod-role">Review & fix-brief validator</div>
+          <p>Parses weighed finding lines, confirms only drawn code defects enter fixes, and rejects smuggled notes, missing scope locks, or a third repeat round.</p>
+        </article>
+    </div>
+  </div>
+
+  <div class="mod-group">
+    <h3>Shared Core Utilities</h3>
+    <div class="mod-list">
+      
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/git.ts</code><span class="mod-lines">207 lines</span></div>
+          <div class="mod-role">Unified Git & folder reader</div>
+          <p>Reads drawings from either a working folder or a pinned git commit in one pass, plus ancestry and repository root helpers.</p>
+        </article>
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/markdown.ts</code><span class="mod-lines">133 lines</span></div>
+          <div class="mod-role">Zero-dependency Markdown parser</div>
+          <p>Extracts sections, key/value fields, tables, fenced blocks, and unfilled template slots without external packages.</p>
+        </article>
+        <article class="mod-card">
+          <div class="mod-top"><code>scripts/lib/report.ts</code><span class="mod-lines">81 lines</span></div>
+          <div class="mod-role">Fail vs. note result engine</div>
+          <p>Accumulates ok, fail, and note findings, formats compact receipts, and keeps non-blocking notes separate from blocking failures.</p>
+        </article>
+    </div>
+  </div>
+				</section>
+
+				<footer>
+					Time Warp Blueprint · Offline standalone reference · Zero external dependencies
+				</footer>
+			</div>
+		</div>
+	</main>
+	<script>
+		function applyTheme(theme) {
+			if (theme !== "light" && theme !== "dark") return;
+			document.documentElement.dataset.theme = theme;
+			document.documentElement.style.colorScheme = theme;
+		}
+		document.getElementById("themeToggle")?.addEventListener("click", () => {
+			applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+		});
+		const askedTheme = new URLSearchParams(window.location.search).get("theme");
+		if (window.parent !== window) {
+			window.addEventListener("message", (event) => {
+				if (event.origin !== window.location.origin) return;
+				if (event.data?.type === "foreman-live") applyTheme(event.data.theme);
+			});
+			window.parent.postMessage({ type: "foreman-ready" }, window.location.origin);
+		} else if (askedTheme !== "light" && askedTheme !== "dark") {
+			window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (event) => {
+				applyTheme(event.matches ? "dark" : "light");
+			});
+		}
+
+		function setupDiagram(view) {
+			const tools = view.querySelector(".diagram-tools");
+			const canvas = view.querySelector(".canvas");
+			const diagram = canvas.querySelector("img");
+			const output = tools.querySelector("output");
+			const pointers = new Map();
+			let x = 0, y = 0, scale = 1, fitted = true;
+			canvas.tabIndex = 0;
+
+			function draw() {
+				diagram.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+				output.value = `${Math.round(scale * 100)}%`;
+			}
+			function fit() {
+				if (!diagram.naturalWidth || !canvas.clientWidth) return;
+				scale = Math.min(1, (canvas.clientWidth - 24) / diagram.naturalWidth, (canvas.clientHeight - 24) / diagram.naturalHeight);
+				x = (canvas.clientWidth - diagram.naturalWidth * scale) / 2;
+				y = (canvas.clientHeight - diagram.naturalHeight * scale) / 2;
+				fitted = true;
+				draw();
+			}
+			function zoom(factor, anchorX = canvas.clientWidth / 2, anchorY = canvas.clientHeight / 2) {
+				const next = Math.min(4, Math.max(0.1, scale * factor));
+				x = anchorX - ((anchorX - x) * next) / scale;
+				y = anchorY - ((anchorY - y) * next) / scale;
+				scale = next;
+				fitted = false;
+				draw();
+			}
+			function pan(dx, dy) { x += dx; y += dy; fitted = false; draw(); }
+			function point(event) {
+				const rect = canvas.getBoundingClientRect();
+				return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+			}
+			tools.addEventListener("click", (event) => {
+				const action = event.target.closest("button")?.dataset.zoom;
+				if (action === "fit") fit();
+				if (action === "in") zoom(1.25);
+				if (action === "out") zoom(0.8);
+			});
+			canvas.addEventListener("wheel", (event) => {
+				if (document.activeElement !== canvas && !event.ctrlKey) return;
+				event.preventDefault();
+				const anchor = point(event);
+				zoom(Math.exp(-event.deltaY * 0.002), anchor.x, anchor.y);
+			}, { passive: false });
+			canvas.addEventListener("pointerdown", (event) => {
+				if (event.button !== 0 || pointers.size >= 2) return;
+				canvas.focus({ preventScroll: true });
+				canvas.setPointerCapture(event.pointerId);
+				pointers.set(event.pointerId, point(event));
+			});
+			canvas.addEventListener("pointermove", (event) => {
+				const before = pointers.get(event.pointerId);
+				if (!before) return;
+				const after = point(event);
+				const other = [...pointers.entries()].find(([id]) => id !== event.pointerId)?.[1];
+				pointers.set(event.pointerId, after);
+				if (other) {
+					const d1 = Math.hypot(before.x - other.x, before.y - other.y);
+					const d2 = Math.hypot(after.x - other.x, after.y - other.y);
+					zoom(d2 / Math.max(1, d1), (before.x + other.x) / 2, (before.y + other.y) / 2);
+					pan((after.x - before.x) / 2, (after.y - before.y) / 2);
+				} else {
+					pan(after.x - before.x, after.y - before.y);
+				}
+			});
+			canvas.addEventListener("lostpointercapture", (event) => pointers.delete(event.pointerId));
+			canvas.addEventListener("keydown", (event) => {
+				const actions = {
+					ArrowLeft: () => pan(-32, 0), ArrowRight: () => pan(32, 0),
+					ArrowUp: () => pan(0, -32), ArrowDown: () => pan(0, 32),
+					"+": () => zoom(1.25), "=": () => zoom(1.25), "-": () => zoom(0.8), "0": fit,
+				};
+				if (!Object.hasOwn(actions, event.key)) return;
+				event.preventDefault();
+				actions[event.key]();
+			});
+			diagram.addEventListener("load", fit);
+			new ResizeObserver(() => { if (fitted) fit(); }).observe(canvas);
+			if (diagram.complete) fit();
+		}
+		for (const view of document.querySelectorAll(".view")) if (view.querySelector(".canvas")) setupDiagram(view);
+
+		const navigation = document.querySelectorAll("nav.sections a");
+		function showCurrentSection() {
+			const active = [...navigation].find((link) => link.hash === location.hash) ?? navigation[0];
+			for (const link of navigation) {
+				document.getElementById(link.hash.slice(1)).hidden = link !== active;
+				if (link === active) link.setAttribute("aria-current", "location");
+				else link.removeAttribute("aria-current");
+			}
+		}
+		window.addEventListener("hashchange", showCurrentSection);
+		showCurrentSection();
+	</script>
+</body>
+</html>

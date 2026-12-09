@@ -1,0 +1,83 @@
+/* Theme roles used by the batch review. */
+:root {
+  color-scheme: dark;
+  --ground: #111419;
+  --surface-1: #1a1e27;
+  --surface-2: #222833;
+  --surface-3: #283040;
+  --hairline: #2b3240;
+  --hairline-strong: #414b5c;
+  --fg: #e3e7ed;
+  --fg-muted: #b9c1cc;
+  --fg-quiet: #a3acb8;
+  --accent: #f57f29;
+  --accent-hover: #f79348;
+  --on-accent: #1b1006;
+  --accent-ink: #f8a267;
+  --focus-ring: #f57f29;
+  --status-ok: #6cc497;
+  --status-ok-ink: #8fd6b0;
+  --status-warn: #dcae55;
+  --status-warn-ink: #e8c47e;
+  --status-danger: #ec8479;
+  --status-danger-ink: #f3a59c;
+  --status-info: #7ab4dc;
+  --status-info-ink: #9cc8e6;
+  --status-hold: #a99bd6;
+  --status-hold-ink: #c3b9e6;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ground: #e6e4df;
+  --surface-1: #eeece8;
+  --surface-2: #f4f2ee;
+  --surface-3: #dbd8d2;
+  --hairline: #d0ccc4;
+  --hairline-strong: #aaa59c;
+  --fg: #1e2126;
+  --fg-muted: #474c54;
+  --fg-quiet: #585d65;
+  --accent: #f57f29;
+  --accent-hover: #f79348;
+  --on-accent: #1b1006;
+  --accent-ink: #9a440a;
+  --focus-ring: #b4520c;
+  --status-ok: #2f7a4f;
+  --status-ok-ink: #24613e;
+  --status-warn: #946100;
+  --status-warn-ink: #7a5000;
+  --status-danger: #b23a30;
+  --status-danger-ink: #962f26;
+  --status-info: #2a6a99;
+  --status-info-ink: #22587f;
+  --status-hold: #6151a3;
+  --status-hold-ink: #4f4189;
+}
+
+:root {
+  --font-text: "DM Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-size-1: 0.8125rem;
+  --font-size-2: 1rem;
+  --font-size-3: 1.3125rem;
+  --font-size-4: 1.6875rem;
+  --font-size-5: 2.125rem;
+  --font-weight-regular: 400;
+  --font-weight-strong: 600;
+  --line-height-body: 1.5;
+  --line-height-heading: 1.15;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --radius-1: 4px;
+  --radius-2: 6px;
+  --radius-3: 10px;
+  --radius-round: 999px;
+  --touch: 44px;
+}
+
+@media (pointer: fine) { :root { --font-size-2: 0.875rem; --touch: 32px; } }

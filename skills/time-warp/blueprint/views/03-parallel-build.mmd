@@ -1,0 +1,36 @@
+%%{init: {"layout": "elk", "flowchart": {"htmlLabels": false}}}%%
+flowchart TD
+	pin(["Approved drawing pinned"])
+	assign["Split work into disjoint file lanes"]
+	twoKey{{"Two-Key Check: Approval proof valid"}}
+	refuse(["Builder refuses to edit any file"])
+	build(["Fresh builders code lanes in parallel"])
+	question{{"Undrawn product choice appears"}}
+	logQ["Log options and recommendation for owner"]
+	merge["Combine lanes on one integration branch"]
+	swap["Replace stand-in stubs with real contracts"]
+	suite["Run full test suite once on combined build"]
+	ready(["Integrated candidate ready for trace run"])
+
+	pin --> assign
+	assign --> twoKey
+	twoKey -->|"Missing or mismatched"| refuse
+	twoKey -->|"Verified"| build
+	build --> question
+	question -->|"Yes"| logQ
+	logQ -.->|"Finish drawn work"| build
+	question -->|"No"| merge
+	merge --> swap
+	swap --> suite
+	suite --> ready
+
+	class pin,refuse,ready terminal
+	class assign,logQ,merge,swap,suite step
+	class build worker
+	class twoKey,question gate
+
+	classDef stage fill:#dcebf8,stroke:#315675,color:#172939
+	classDef step fill:#edf3f8,stroke:#597187,color:#172939
+	classDef worker fill:#d7f0e8,stroke:#357369,color:#172939
+	classDef gate fill:#fff0c9,stroke:#89641f,color:#172939
+	classDef terminal fill:#f0f0f0,stroke:#666666,color:#172939

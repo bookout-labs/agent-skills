@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 228" role="img" aria-label="Admins can download a report for their workspace. Members get an access message." fill="none" stroke="currentColor">
+<rect x="110" y="12" width="250" height="42" rx="8"/>
+<path d="M235 54v26H95v75m140-75h140v75m-285-6 5 6 5-6m270 0 5 6 5-6"/>
+<rect x="12" y="156" width="166" height="57" rx="8"/>
+<rect x="292" y="156" width="166" height="57" rx="8"/>
+<g fill="currentColor" stroke="none" font-family="system-ui" font-size="15" text-anchor="middle">
+<text x="235" y="39">Request a workspace report</text><text x="95" y="120">Admin</text><text x="375" y="120">Member</text>
+<text x="95" y="180">Download this</text><text x="95" y="199">workspace’s report</text><text x="375" y="189">Show access message</text>
+</g></svg>

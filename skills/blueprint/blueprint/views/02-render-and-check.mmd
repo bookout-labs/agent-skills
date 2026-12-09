@@ -1,0 +1,34 @@
+%%{init: {"layout": "elk", "flowchart": {"htmlLabels": false}}}%%
+flowchart TD
+	source(["Diagram written as plain text"])
+	browser["Local Chrome draws the picture"]
+	measure["Measure every box and every line"]
+	collide{{"Any box or line in the way?"}}
+	tidy["Size, name and tidy each picture"]
+	words{{"Only plain words on the pictures?"}}
+	slots{{"Nothing left blank or private?"}}
+	ready(["Blueprint ready to share"])
+	fix(["Author rewords or rearranges"])
+
+	source --> browser
+	browser --> measure
+	measure --> collide
+	collide -.->|"Yes, named exactly"| fix
+	collide -->|"All clear"| tidy
+	tidy --> words
+	words -.->|"Jargon found"| fix
+	words -->|"Plain"| slots
+	slots -.->|"Gap or leak"| fix
+	slots -->|"Complete"| ready
+	fix -.->|"Draw again"| source
+
+	class source,ready,fix terminal
+	class browser,tidy stage
+	class measure step
+	class collide,words,slots gate
+
+	classDef stage fill:#dcebf8,stroke:#315675,color:#172939
+	classDef step fill:#edf3f8,stroke:#597187,color:#172939
+	classDef worker fill:#d7f0e8,stroke:#357369,color:#172939
+	classDef gate fill:#fff0c9,stroke:#89641f,color:#172939
+	classDef terminal fill:#f0f0f0,stroke:#666666,color:#172939

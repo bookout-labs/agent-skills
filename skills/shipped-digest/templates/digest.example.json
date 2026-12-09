@@ -1,0 +1,41 @@
+{
+  "title": "What Just Shipped: Wave 12",
+  "subtitle": "Afternoon wave, three changes now live",
+  "deployedAt": "2026-12-07T15:30:00-06:00",
+  "baseUrl": "https://app.example.com",
+  "commit": "a1b2c3d",
+  "release": "v12.4.0",
+  "items": [
+    {
+      "id": "deals-filter",
+      "title": "Deals list filters",
+      "changelog": "Deals can now be filtered by stage and owner from one bar.",
+      "route": "/deals?view=pipeline",
+      "prUrl": "https://github.com/example-org/example-app/pull/101",
+      "beforeImage": "screens/deals-before.png",
+      "afterImage": "screens/deals-after.png",
+      "beforeAlt": "Deals list with no filter bar",
+      "afterAlt": "Deals list with stage and owner filters above the table"
+    },
+    {
+      "id": "tour-planner",
+      "title": "Tour planner",
+      "changelog": "New tour planner page puts property visits for a day on one route.",
+      "route": "/tours/plan",
+      "prUrl": "https://github.com/example-org/example-app/pull/102",
+      "afterImage": "screens/tour-planner-after.png",
+      "afterAlt": "Tour planner listing three sample property stops",
+      "notes": "Brand-new screen, so there is no before picture."
+    },
+    {
+      "id": "contact-save",
+      "title": "Contact save message",
+      "changelog": "Saving a contact now shows a clear confirmation instead of a silent refresh.",
+      "route": "/contacts/sample-contact",
+      "beforeImage": "screens/contact-before.png",
+      "afterImage": "screens/contact-after.png",
+      "beforeAlt": "Sample contact page after save, no message",
+      "afterAlt": "Sample contact page with a Saved confirmation banner"
+    }
+  ]
+}

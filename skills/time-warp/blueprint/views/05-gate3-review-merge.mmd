@@ -1,0 +1,38 @@
+%%{init: {"layout": "elk", "flowchart": {"htmlLabels": false}}}%%
+flowchart TD
+	cand(["Integrated build and synthetic run log"])
+	rev(["Fresh cross-family reviewer audits whole build"])
+	weigh{{"Weigh path, likelihood and cost"}}
+	note(["Keep as PR note: never triggers a fix"])
+	scope{{"Check scope lock and round cap"}}
+	fixer(["One fresh fixer resolves all fixes together"])
+	verify(["Fresh checker verifies fixes and scope"])
+	unaided["Full suite and unaided scenario rerun"]
+	stop{{"Hard Stop 3: Owner authorizes exact head"}}
+	pr["Pin signed approval and open one bot PR"]
+	live(["Merge queue ships one clean batch live"])
+
+	cand --> rev
+	rev --> weigh
+	weigh -->|"Rare, cheap or unproven"| note
+	weigh -->|"Real defect with drawn rule"| scope
+	scope -.->|"Needs undrawn change"| stop
+	scope -->|"Within drawing"| fixer
+	fixer --> verify
+	verify --> unaided
+	weigh -->|"Zero fix findings"| unaided
+	unaided --> stop
+	stop -.->|"Owner requests change"| fixer
+	stop -->|"Authorized"| pr
+	pr --> live
+
+	class cand,note,live terminal
+	class unaided,pr step
+	class rev,fixer,verify worker
+	class weigh,scope,stop gate
+
+	classDef stage fill:#dcebf8,stroke:#315675,color:#172939
+	classDef step fill:#edf3f8,stroke:#597187,color:#172939
+	classDef worker fill:#d7f0e8,stroke:#357369,color:#172939
+	classDef gate fill:#fff0c9,stroke:#89641f,color:#172939
+	classDef terminal fill:#f0f0f0,stroke:#666666,color:#172939

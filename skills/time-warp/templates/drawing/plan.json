@@ -1,0 +1,19 @@
+{
+  "base": "@@base@@",
+  "slices": [
+    {
+      "title": "{{fill: outcome of slice 1, in plain words}}",
+      "lane": "lane-a",
+      "steps": ["@@prefix@@-1"],
+      "files": ["{{fill: every path this slice writes, tests included}}"],
+      "depends_on": []
+    },
+    {
+      "title": "{{fill: outcome of slice 2, in plain words}}",
+      "lane": "lane-b",
+      "steps": ["@@prefix@@-2"],
+      "files": ["{{fill: every path this slice writes, tests included}}"],
+      "depends_on": []
+    }
+  ]
+}

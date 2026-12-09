@@ -1,0 +1,19 @@
+%%{init: {"layout": "elk", "flowchart": {"htmlLabels": false}}}%%
+flowchart TD
+	n1(["{{fill: what starts it, in the owner's words}}"])
+	n2["{{fill: what happens next}}"]
+	n3{{"{{fill: the check or approval}}"}}
+	n4(["{{fill: the outcome the owner sees}}"])
+	n5(["{{fill: what happens when the check says no}}"])
+	n1 -->|{{fill: action}}| n2
+	n2 -->|{{fill: action}}| n3
+	n3 -->|Yes| n4
+	n3 -->|No| n5
+	class n1,n4,n5 terminal
+	class n2 step
+	class n3 gate
+	classDef stage fill:#dcebf8,stroke:#315675,color:#172939
+	classDef step fill:#edf3f8,stroke:#597187,color:#172939
+	classDef worker fill:#d7f0e8,stroke:#357369,color:#172939
+	classDef gate fill:#fff0c9,stroke:#89641f,color:#172939
+	classDef terminal fill:#f0f0f0,stroke:#666666,color:#172939

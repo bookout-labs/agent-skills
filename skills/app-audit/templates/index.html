@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App Audit Board</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #f7f7f5; --surface: #ffffff; --surface-2: #f0f0ed; --line: #dcdcd6;
+  --text: #1c1c1a; --muted: #55554f; --control-line: #777771; --accent: #2f5bd3; --accent-text: #ffffff;
+  --a: #1f7a45; --b: #416619; --c: #745800; --d: #9d3e0d; --f: #b3261e;
+  --radius: 6px; --radius-lg: 10px;
+  --s1: 4px; --s2: 8px; --s3: 16px; --s4: 16px; --s5: 24px;
+  --fs-sm: 13px; --fs: 14px; --fs-lg: 18px; --fs-xl: 24px;
+  --font: ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121211; --surface: #1b1b1a; --surface-2: #242422; --line: #353532;
+    --text: #ececea; --muted: #b0b0aa; --control-line: #999993; --accent: #7d9cf0; --accent-text: #0d0d0c;
+    --a: #5cc98a; --b: #a3cf63; --c: #e0bd4a; --d: #ef8f55; --f: #f07a72;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121211; --surface: #1b1b1a; --surface-2: #242422; --line: #353532;
+  --text: #ececea; --muted: #b0b0aa; --control-line: #999993; --accent: #7d9cf0; --accent-text: #0d0d0c;
+  --a: #5cc98a; --b: #a3cf63; --c: #e0bd4a; --d: #ef8f55; --f: #f07a72;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: var(--fs)/1.45 var(--font); }
+h1 { font-size: var(--fs-xl); margin: 0; }
+h2 { font-size: var(--fs-lg); margin: var(--s5) 0 var(--s3); }
+h3 { font-size: var(--fs); font-weight: 750; margin: var(--s4) 0 var(--s2); }
+p { margin: var(--s2) 0; }
+code, .mono { font-family: var(--mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.muted { color: var(--muted); }
+button, select, input, textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius); padding: 8px; }
+button { cursor: pointer; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+@media (pointer: coarse) {
+  button, select, input, textarea { min-width: 44px; min-height: 44px; }
+}
+button:hover { background: var(--surface-2); }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible, [tabindex]:focus-visible, .scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); background: var(--surface); border-bottom: 1px solid var(--line); }
+header .grow { flex: 1 1 auto; min-width: 0; }
+nav.tabs { display: flex; flex-wrap: wrap; gap: var(--s1); padding: 0 var(--s4); background: var(--surface); border-bottom: 1px solid var(--line); }
+nav.tabs button { border: 0; border-radius: 0; background: none; padding: var(--s3) var(--s3); white-space: nowrap; color: var(--muted); border-bottom: 2px solid transparent; }
+nav.tabs button:hover { background: var(--surface-2); }
+nav.tabs button:focus-visible { outline-offset: -3px; }
+nav.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+main { padding: var(--s4); max-width: 1400px; margin: 0 auto; min-width: 0; overflow-wrap: anywhere; }
+section[hidden] { display: none; }
+
+.grid { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--s4); min-width: 0; }
+.stat { font-size: var(--fs-xl); font-weight: 650; }
+.dist { display: flex; height: 10px; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); margin: var(--s2) 0; }
+.dist span { display: block; height: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: var(--s3); font-size: var(--fs-sm); }
+.g { font-weight: 700; }
+.g-A { color: var(--a); } .g-B { color: var(--b); } .g-C { color: var(--c); } .g-D { color: var(--d); } .g-F { color: var(--f); }
+.bg-A { background: var(--a); } .bg-B { background: var(--b); } .bg-C { background: var(--c); } .bg-D { background: var(--d); } .bg-F { background: var(--f); }
+
+.scroll { overflow-x: auto; max-width: 100%; scroll-padding-inline: 8px; }
+.scroll:focus-visible { outline-offset: -3px; }
+table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
+th, td { text-align: left; padding: var(--s2); border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); white-space: nowrap; }
+th button { text-align: inherit; font-weight: inherit; }
+th button:focus-visible, td button:focus-visible { outline-offset: -3px; }
+tbody tr.clickable { cursor: pointer; }
+tbody tr.clickable:hover { background: var(--surface-2); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.filters { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
+.filters input { flex: 1 1 200px; min-width: 0; }
+ul.plain { list-style: none; padding: 0; margin: 0; }
+ul.plain li { padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+ul.plain li:last-child { border-bottom: 0; }
+.cap { color: var(--f); font-size: var(--fs-sm); }
+.cap-reasons { margin: 8px 0; padding-inline-start: 24px; }
+.status-pass, .status-ok, .status-used { color: var(--a); }
+.status-partial, .status-orphan, .status-missing { color: var(--c); }
+.status-fail, .status-broken, .status-dead { color: var(--f); }
+
+.decision textarea { width: 100%; min-height: 70px; resize: vertical; margin: var(--s2) 0; }
+.decision .row { display: flex; flex-wrap: wrap; gap: var(--s2); }
+
+.map-tools { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-bottom: var(--s3); }
+.map-tools input { flex: 1 1 160px; min-width: 0; }
+.map-wrap { display: grid; gap: var(--s3); grid-template-columns: minmax(0, 1fr) 300px; }
+@media (max-width: 900px) { .map-wrap { grid-template-columns: minmax(0, 1fr); } }
+.viewport { position: relative; height: 70vh; min-height: 360px; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); cursor: grab; touch-action: none; }
+.viewport.dragging { cursor: grabbing; }
+.viewport .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.viewport .stage svg { display: block; max-width: none !important; height: auto; }
+.viewport .hl { outline: 3px solid var(--accent); outline-offset: 2px; }
+.inspector { max-height: 70vh; overflow-y: auto; }
+.inspector li { cursor: pointer; }
+
+dialog { width: min(1100px, calc(100vw - 32px)); max-height: calc(100vh - 32px); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); padding: 0; }
+dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
+dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+dialog .head { display: flex; flex: 0 0 auto; gap: var(--s2); align-items: center; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+dialog .body { padding: var(--s4); min-height: 0; overflow-y: auto; scroll-padding-block: 8px; }
+dialog .body textarea:focus-visible { outline-offset: -3px; }
+.shot { max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); display: block; }
+.shot.phone { max-width: min(100%, 390px); }
+.scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: var(--s2); }
+.scores div { background: var(--surface-2); border-radius: var(--radius); padding: var(--s2); }
+.empty { color: var(--muted); padding: var(--s4) 0; }
+.toast { position: fixed; bottom: var(--s4); left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: var(--s2) var(--s4); border-radius: var(--radius); font-size: var(--fs-sm); max-width: calc(100vw - 32px); }
+</style>
+</head>
+<body>
+<header>
+  <div class="grow">
+    <h1 id="title">App Audit</h1>
+    <div class="muted" id="subtitle">Loading…</div>
+  </div>
+  <button id="theme" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<nav class="tabs" role="tablist" id="tabs">
+  <button role="tab" data-tab="overview" aria-selected="true">Overview &amp; Plan</button>
+  <button role="tab" data-tab="map" aria-selected="false">App Map</button>
+  <button role="tab" data-tab="views" aria-selected="false">All Views</button>
+  <button role="tab" data-tab="journeys" aria-selected="false">Journeys &amp; Consistency</button>
+  <button role="tab" data-tab="slop" aria-selected="false">AI-Slop &amp; Spatial</button>
+  <button role="tab" data-tab="data" aria-selected="false">Data Source Map</button>
+</nav>
+<main>
+  <section id="tab-overview" role="tabpanel"></section>
+  <section id="tab-map" role="tabpanel" hidden>
+    <div class="map-tools">
+      <select id="layer" aria-label="Map layer"></select>
+      <input id="node-search" type="search" placeholder="Search nodes, files, edges" aria-label="Search nodes">
+      <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+      <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+      <button id="fit" type="button">Fit</button>
+      <button id="actual" type="button">100%</button>
+      <span class="muted" id="map-check"></span>
+    </div>
+    <div class="map-wrap">
+      <div class="viewport" id="viewport"><div class="stage" id="stage"></div></div>
+      <div class="panel inspector" id="inspector"></div>
+    </div>
+  </section>
+  <section id="tab-views" role="tabpanel" hidden></section>
+  <section id="tab-journeys" role="tabpanel" hidden></section>
+  <section id="tab-slop" role="tabpanel" hidden></section>
+  <section id="tab-data" role="tabpanel" hidden></section>
+</main>
+<dialog id="view-dialog"><div class="head"><strong id="dlg-title" style="flex:1;min-width:0"></strong><button type="button" data-shot="desktop">Desktop</button><button type="button" data-shot="phone">Phone</button><button type="button" id="dlg-close">Close</button></div><div class="body" id="dlg-body"></div></dialog>
+
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const GRADES = ["A", "B", "C", "D", "F"];
+const DIMS = ["data", "effective", "complete", "spatial", "actions", "format", "speed"];
+const state = { audit: null, map: null, sort: { key: "grade", dir: 1 }, shot: "desktop", current: null };
+
+function store(key, value) {
+  try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch { return null; }
+}
+function toast(msg) {
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = msg;
+  document.body.append(t); setTimeout(() => t.remove(), 3500);
+}
+
+// Theme
+function applyTheme(t) { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
+applyTheme(store("audit-theme"));
+$("#theme").onclick = () => {
+  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const next = dark ? "light" : "dark"; applyTheme(next); store("audit-theme", next);
+};
+
+// Tabs
+function showTab(name) {
+  for (const b of document.querySelectorAll("nav.tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
+  for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== `tab-${name}`;
+  store("audit-tab", name);
+  if (name === "map" && state.audit && !state.mapLoaded) loadLayer();
+}
+document.addEventListener("focusin", (e) => {
+  if (e.target.matches(".scroll button:focus-visible, dialog .body :is(button,textarea):focus-visible"))
+    e.target.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
+});
+$("#tabs").onclick = (e) => { const b = e.target.closest("button[data-tab]"); if (b) showTab(b.dataset.tab); };
+
+const gradeCell = (g) => `<span data-status class="g g-${esc(g)}">${esc(g)}</span>`;
+const fmt = (v) => (v === null || v === undefined ? "—" : esc(v));
+
+const evidenceLabels = {
+  overflow_px: "Horizontal overflow", page_scroll_px: "Desktop page scroll", occluded: "Occluded items",
+  small_targets: "Small or overlapping touch targets", contrast_failures: "Contrast failures",
+  focus_failures: "Focus ring failures", sticky_tab_failures: "Sticky-header Tab failures",
+};
+const capBadge = (v) => `${v.cap_reason ? `<span data-status class="cap">${esc(v.cap_reason)}</span>` : ""}
+  ${v.craft_cap_reasons?.length ? '<span data-status class="cap">Craft capped</span>' : ""}`;
+function capReasons(v) {
+  const reasons = v.craft_cap_reasons || [];
+  return reasons.length ? `<ul class="cap cap-reasons" data-status>${reasons.map((r) => `<li>${esc(evidenceLabels[r.field] || state.audit.rubric.design_principles?.[r.field]?.label || r.field)} (${r.count}${r.field.endsWith("_px") ? "px" : ""}) · ${esc(r.dimension)} ≤ ${r.max_score}</li>`).join("")}</ul>` : "";
+}
+function overlapsFor(v) {
+  return v.shared_files?.length
+    ? `<ul class="plain">${v.shared_files.map((file) => `<li><code>${esc(file.file)}</code> · ${esc(file.shared_with.join(", "))}</li>`).join("")}</ul>`
+    : v.disjoint_wave_safe === true ? '<p class="muted">No mapped files shared with other views.</p>' : "";
+}
+// Overview & Plan
+function renderOverview() {
+  const a = state.audit, s = a.summary;
+  const total = s.views || 1;
+  const dist = GRADES.map((g) => `<span class="bg-${g}" style="width:${(s.distribution[g] / total) * 100}%" title="${g}: ${s.distribution[g]}"></span>`).join("");
+  const legend = GRADES.map((g) => `<span>${gradeCell(g)} ${s.distribution[g]}</span>`).join("");
+  const capped = a.views.filter((v) => v.cap_reason || v.craft_cap_reasons?.length);
+  const waves = a.wave_conflicts;
+  const bucket = (key, title, blurb) => {
+    const items = a.plan[key] || [];
+    return `<div class="panel"><h3>${title} <span class="muted">(${items.length})</span></h3><p class="muted">${blurb}</p>${items.length ? `<ul class="plain">${items.map((f) => `<li><strong>${esc(f.priority)}</strong> ${esc(f.title)}<div class="muted">${esc(f.view_name)} · ${gradeCell(f.grade)}${f.file ? ` · <code>${esc(f.file)}</code>` : ""}</div></li>`).join("")}</ul>` : `<div class="empty">Nothing in this bucket.</div>`}</div>`;
+  };
+  $("#tab-overview").innerHTML = `
+    <div class="grid">
+      <div class="panel"><div class="muted">Views scored</div><div class="stat">${s.views}</div><div class="muted">Average ${s.avg_pct}%</div></div>
+      <div class="panel"><div class="muted">Grade distribution</div><div class="dist" data-semantic>${dist}</div><div class="legend">${legend}</div></div>
+      <div class="panel"><div class="muted">Grade caps</div><div class="stat">${capped.length}</div>
+        ${capped.length ? `<ul class="plain">${capped.map((v) => `<li>${gradeCell(v.grade)} ${esc(v.name)} ${capBadge(v)}${capReasons(v)}</li>`).join("")}</ul>` : ""}</div>
+    </div>
+    <h2>Plan</h2>
+    <div class="grid">
+      ${bucket("wave0", "Wave 0", "Surgical, independent fixes. Ship first.")}
+      ${bucket("time_warp", "Time-Warp batches", "Cross-cutting refactors built as one batch.")}
+      ${bucket("standalone", "Standalone PRs", "Independent larger work, one PR each.")}
+    </div>
+    ${waves?.coupled_groups.length ? `<h2>Shared files across views</h2><div class="panel"><ul class="plain">
+      ${waves.shared_files.map((group) => `<li><code>${esc(group.file)}</code> · ${esc(group.views.join(", "))}</li>`).join("")}</ul>
+      ${waves.disjoint_views.length ? `<p class="muted">No shared files for ${esc(waves.disjoint_views.join(", "))}.</p>` : ""}</div>` : ""}
+    <h2>Decision</h2>
+    <div class="panel decision">
+      <div class="row">
+        <button type="button" class="primary" data-option="approve_plan" data-label="Approve the plan as drafted">Approve plan</button>
+        <button type="button" data-option="wave0_first" data-label="Ship Wave 0 first, hold the rest">Wave 0 first</button>
+        <button type="button" data-option="time_warp_first" data-label="Start the Time-Warp batches first">Time-Warp first</button>
+      </div>
+      <textarea id="comment" placeholder="Comment (optional for a choice, required to send a comment alone)" aria-label="Comment"></textarea>
+      <div class="row"><button type="button" data-option="comment" data-label="Comment">Send comment</button></div>
+      <h3>Recorded decisions</h3><ul class="plain" id="decisions"><li class="muted">None yet.</li></ul>
+    </div>
+    ${a.warnings?.length ? `<h2>Validation warnings (${a.warnings.length})</h2><div class="panel"><ul class="plain">${a.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}`;
+  $("#tab-overview .decision").onclick = async (e) => {
+    const b = e.target.closest("button[data-option]"); if (!b) return;
+    if (await decide(b.dataset.option, b.dataset.label, $("#comment").value)) $("#comment").value = "";
+  };
+  loadDecisions();
+}
+
+async function decide(option, label, comment, viewId) {
+  try {
+    const r = await fetch("/api/decision", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ option, label, comment, view_id: viewId || null }) });
+    const j = await r.json();
+    if (!r.ok) { toast(j.error || "Save failed"); return false; }
+    toast(`Saved. Relay: ${j.relay.status}${j.relay.reason ? ` (${j.relay.reason})` : ""}`);
+    loadDecisions();
+    return true;
+  } catch (err) { toast(`Save failed: ${err.message}`); return false; }
+}
+async function loadDecisions() {
+  try {
+    const j = await (await fetch("/api/decisions")).json();
+    const list = (j.decisions || []).slice().reverse();
+    if (list.length) $("#decisions").innerHTML = list.map((d) => `<li><strong>${esc(d.label)}</strong> <span class="muted">${esc(new Date(d.at).toLocaleString())}</span>${d.comment ? `<div>${esc(d.comment)}</div>` : ""}</li>`).join("");
+  } catch {}
+}
+
+// All Views
+function renderViews() {
+  const a = state.audit;
+  const disps = [...new Set(a.views.map((v) => v.disposition))].sort();
+  $("#tab-views").innerHTML = `
+    <div class="filters">
+      <input id="vf-text" type="search" placeholder="Filter by name, route, domain" aria-label="Filter views">
+      <select id="vf-grade" aria-label="Grade"><option value="">All grades</option>${GRADES.map((g) => `<option>${g}</option>`).join("")}</select>
+      <select id="vf-disp" aria-label="Disposition"><option value="">All dispositions</option>${disps.map((d) => `<option>${esc(d)}</option>`).join("")}</select>
+    </div>
+    <div class="scroll"><table><thead><tr>
+      <th><button data-sort="name">View</button></th><th><button data-sort="grade">Grade</button></th><th class="num"><button data-sort="pct">%</button></th>
+      ${DIMS.map((d) => `<th class="num"><button data-sort="${d}" title="${esc(a.rubric.dimensions[d]?.question)}">${esc(a.rubric.dimensions[d]?.label || d)} ×${a.rubric.dimensions[d]?.weight}</button></th>`).join("")}
+      <th><button data-sort="disposition">Disposition</button></th><th><button data-sort="priority">Priority</button></th>
+    </tr></thead><tbody id="views-body"></tbody></table></div>`;
+  for (const id of ["vf-text", "vf-grade", "vf-disp"]) $(`#${id}`).oninput = drawViewRows;
+  $("#tab-views thead").onclick = (e) => {
+    const th = e.target.closest("button[data-sort]"); if (!th) return;
+    state.sort = { key: th.dataset.sort, dir: state.sort.key === th.dataset.sort ? -state.sort.dir : 1 }; drawViewRows();
+  };
+  $("#views-body").onclick = (e) => { const tr = e.target.closest("tr[data-id]"); if (tr) openView(tr.dataset.id, $("button", tr)); };
+  drawViewRows();
+}
+function sortValue(v, key) {
+  if (key === "grade") return GRADES.indexOf(v.grade) * 1000 - v.pct;
+  if (DIMS.includes(key)) return v.scores[key] ?? -1;
+  return v[key] ?? "";
+}
+function drawViewRows() {
+  const text = $("#vf-text").value.toLowerCase(), grade = $("#vf-grade").value, disp = $("#vf-disp").value;
+  const { key, dir } = state.sort;
+  const rows = state.audit.views
+    .filter((v) => (!grade || v.grade === grade) && (!disp || v.disposition === disp) && (!text || `${v.name} ${v.route} ${v.domain} ${v.view_id}`.toLowerCase().includes(text)))
+    .sort((x, y) => { const a = sortValue(x, key), b = sortValue(y, key); return (a > b ? 1 : a < b ? -1 : 0) * dir; });
+  $("#views-body").innerHTML = rows.length ? rows.map((v) => `<tr class="clickable" data-id="${esc(v.view_id)}">
+    <td><button type="button">${esc(v.name)}</button><div class="muted mono">${esc(v.route || v.view_id)}</div>${capBadge(v)}${v.shared_files?.length ? `<div class="muted">${v.shared_files.length} shared file(s)</div>` : ""}</td>
+    <td>${gradeCell(v.grade)}</td><td class="num">${v.pct}</td>
+    ${DIMS.map((d) => `<td class="num">${fmt(v.scores[d])}</td>`).join("")}
+    <td>${esc(v.disposition)}</td><td>${esc(v.priority)}</td></tr>`).join("") : `<tr><td colspan="12" class="empty">No views match.</td></tr>`;
+}
+function openView(id, opener) {
+  const v = state.audit.views.find((x) => x.view_id === id); if (!v) return;
+  state.current = v;
+  $("#dlg-title").innerHTML = `${gradeCell(v.grade)} ${esc(v.name)} <span class="muted">${v.pct}% · ${esc(v.disposition)} · ${esc(v.priority)}</span>`;
+  opener?.focus({ preventScroll: true });
+  drawDialog(); $("#view-dialog").showModal();
+}
+function drawDialog() {
+  const v = state.current, shot = v.visual.screenshots[state.shot];
+  const votes = Object.entries(v.disposition_votes).map(([k, d]) => `Lens ${k.toUpperCase()}: ${esc(d ?? "—")}`).join(" · ");
+  const ss = v.actions.state_survival || {};
+  $("#dlg-body").innerHTML = `
+    ${capBadge(v)}${capReasons(v)}
+    <div class="scores">${DIMS.map((d) => `<div><div class="muted">${esc(state.audit.rubric.dimensions[d]?.label || d)}</div><strong>${fmt(v.scores[d])}</strong>${v.raw_scores && v.raw_scores[d] !== v.scores[d] ? ` <span class="muted">from ${fmt(v.raw_scores[d])}</span>` : ""}</div>`).join("")}</div>
+    <p class="muted">${v.route ? `<code>${esc(v.route)}</code> · ` : ""}${v.file ? `<code>${esc(v.file)}</code> · ` : ""}${votes}</p>
+    <h3>${state.shot === "desktop" ? "Desktop 1440×900" : "Phone 390×844"}</h3>
+    ${shot ? `<img class="shot ${state.shot}" src="${esc(shot)}" alt="${esc(v.name)} ${state.shot} screenshot" loading="lazy">` : `<div class="empty">No ${state.shot} screenshot.</div>`}
+    <h3>Findings</h3>
+    ${v.findings.length ? `<ul class="plain">${v.findings.map((f) => `<li><strong>${esc(f.priority)}</strong> ${esc(f.title)} <span class="muted">· ${esc(f.bucket)} · Lens ${esc(f.lens.toUpperCase())}</span>${f.file ? `<div><code>${esc(f.file)}</code></div>` : ""}${f.evidence ? `<div class="muted">${esc(f.evidence)}</div>` : ""}</li>`).join("")}</ul>` : `<div class="empty">No findings.</div>`}
+    <h3>Speed &amp; state</h3>
+    <p>Latency ${fmt(v.actions.latency_ms)} ms · Deep link ${fmt(ss.deep_link)} · Reload ${fmt(ss.reload)} · Remount ${fmt(ss.remount)}${v.actions.controls ? ` · Controls ${fmt(v.actions.controls.working)}/${fmt(v.actions.controls.total)} working` : ""}</p>
+    ${v.shared_files ? `<h3>Wave file overlap</h3>${overlapsFor(v)}` : ""}
+    <h3>Comment on this view</h3>
+    <div class="decision"><textarea id="dlg-comment" aria-label="Comment on this view"></textarea><button type="button" id="dlg-send">Send comment</button></div>`;
+  $("#dlg-send").onclick = async () => {
+    const box = $("#dlg-comment"); if (!box.value.trim()) return toast("Write a comment first");
+    if (await decide("comment", `Comment on ${v.name}`, box.value, v.view_id)) box.value = "";
+  };
+}
+$("#view-dialog .head").onclick = (e) => {
+  if (e.target.id === "dlg-close") return $("#view-dialog").close();
+  const b = e.target.closest("button[data-shot]"); if (b) { state.shot = b.dataset.shot; drawDialog(); }
+};
+
+// Journeys & Consistency
+function renderJourneys() {
+  const a = state.audit;
+  const status = (s) => `<span class="status-${esc(s)}">${esc(s)}</span>`;
+  $("#tab-journeys").innerHTML = `
+    <h2>Core journeys</h2>
+    ${a.journeys.length ? `<div class="scroll"><table><thead><tr><th>Journey</th><th>Status</th><th>Views</th><th>Steps</th><th>Notes</th></tr></thead><tbody>
+      ${a.journeys.map((j) => `<tr><td><strong>${esc(j.name)}</strong></td><td>${status(j.status)}</td><td>${esc((j.views || []).join(" → "))}</td><td>${(j.steps || []).map((s) => esc(typeof s === "string" ? s : `${s.step}: ${s.result}`)).join("<br>")}</td><td>${esc(j.notes)}</td></tr>`).join("")}
+    </tbody></table></div>` : `<div class="empty">No journeys recorded.</div>`}
+    <h2>Cross-screen consistency</h2>
+    ${a.consistency.length ? `<div class="scroll"><table><thead><tr><th>Check</th><th>Status</th><th>Views</th><th>Notes</th></tr></thead><tbody>
+      ${a.consistency.map((c) => `<tr><td>${esc(c.check)}</td><td>${status(c.status)}</td><td>${esc((c.views || []).join(", "))}</td><td>${esc(c.notes)}</td></tr>`).join("")}
+    </tbody></table></div>` : `<div class="empty">No consistency checks recorded.</div>`}`;
+}
+
+// AI-Slop & Spatial
+function renderSlop() {
+  const a = state.audit;
+  const counts = a.summary.slop_counts;
+  const metrics = Object.entries(evidenceLabels).slice(1);
+  const pxFields = new Set(["overflow_px", "page_scroll_px"]);
+  const design = Object.entries(a.rubric.design_principles || {});
+  const metric = (v, key) => {
+    const value = v.visual[key];
+    if (Array.isArray(value)) return value.length;
+    if (value && typeof value === "object") {
+      return Object.entries(value).map(([size, measured]) => `${measured} ${size}`).join(" / ");
+    }
+    return value;
+  };
+  $("#tab-slop").innerHTML = `
+    <h2>${a.slop_checklist.length}-point AI-slop checklist</h2>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Pattern</th><th class="num">Views hit</th><th>How to detect</th><th>Fix</th></tr></thead><tbody>
+      ${a.slop_checklist.map((s) => `<tr><td>${esc(s.id)}</td><td><strong>${esc(s.name)}</strong></td><td class="num">${counts[s.id] || 0}</td><td>${esc(s.detect)}</td><td>${esc(s.fix)}</td></tr>`).join("")}
+    </tbody></table></div>
+    <h2>Spatial probe by view</h2>
+    <div class="scroll"><table><thead><tr><th>View</th><th>Above-fold data %</th><th>Overflow px</th>${metrics.map(([key, label]) => `<th>${esc(label)}${pxFields.has(key) ? " px" : ""}</th>`).join("")}<th>Slop hits</th></tr></thead><tbody id="spatial-body">
+      ${a.views.map((v) => `<tr class="clickable" data-id="${esc(v.view_id)}"><td>${gradeCell(v.grade)} <button type="button">${esc(v.name)}</button>${capBadge(v)}</td>
+        <td class="num">${fmt(metric(v, "above_fold_density_pct"))}</td><td class="num">${fmt(metric(v, "overflow_px"))}</td>
+        ${metrics.map(([key]) => `<td class="num">${fmt(metric(v, key))}</td>`).join("")}
+        <td>${v.visual.slop.map((s) => `<span title="${esc(s.note)}">${esc(s.id)}</span>`).join(", ") || "—"}</td></tr>`).join("")}
+    </tbody></table></div>
+    ${design.length ? `<h2>Design principles</h2><div class="scroll"><table><thead><tr><th>Check</th><th>Views tested</th><th>Views with findings</th><th>Affected views</th></tr></thead><tbody>
+      ${design.map(([id, item]) => {
+        const affected = a.views.filter((view) => view.visual.design_principles?.[id]?.pass === false);
+        const tested = a.views.filter((view) => view.visual.design_principles?.[id]?.checked).length;
+        return `<tr><td>${esc(item.label)}</td><td class="num">${tested}</td><td class="num">${affected.length}</td>
+          <td>${affected.map((view) => `${esc(view.name)} (${view.visual.design_principles[id].failures.length})`).join(", ") || "—"}</td></tr>`;
+      }).join("")}</tbody></table></div>` : ""}`;
+  $("#spatial-body").onclick = (e) => { const tr = e.target.closest("tr[data-id]"); if (tr) openView(tr.dataset.id, $("button", tr)); };
+}
+
+// Data Source Map
+function renderData() {
+  const a = state.audit, d = a.data;
+  const status = (s) => `<span class="status-${esc(s)}">${esc(s)}</span>`;
+  $("#tab-data").innerHTML = `
+    <h2>Stores</h2>
+    ${d.stores.length ? `<div class="scroll"><table><thead><tr><th>Store / table</th><th>Kind</th><th class="num">Rows</th><th class="num">Fill %</th><th>Status</th><th>Read by</th><th>Notes</th></tr></thead><tbody>
+      ${d.stores.map((s) => `<tr><td class="mono">${esc(s.name)}</td><td>${esc(s.kind)}</td><td class="num">${fmt(s.rows)}</td><td class="num">${fmt(s.fill_pct)}</td><td>${status(s.status)}</td><td>${esc((s.read_by || []).join(", "))}</td><td>${esc(s.notes)}</td></tr>`).join("")}
+    </tbody></table></div>` : `<div class="empty">No stores recorded.</div>`}
+    <h2>Constraints &amp; gates</h2>
+    ${d.constraints.length ? `<div class="scroll"><table><thead><tr><th>Constraint</th><th>Status</th><th>Notes</th></tr></thead><tbody>
+      ${d.constraints.map((c) => `<tr><td class="mono">${esc(c.name)}</td><td>${status(c.status)}</td><td>${esc(c.notes)}</td></tr>`).join("")}
+    </tbody></table></div>` : `<div class="empty">No constraints recorded.</div>`}
+    <h2>Sources per view</h2>
+    <div class="scroll"><table><thead><tr><th>View</th><th>Field</th><th>Store.column</th><th class="num">Fill %</th><th>Code</th></tr></thead><tbody>
+      ${a.views.flatMap((v) => (v.data.sources.length ? v.data.sources : [{}]).map((s, i) => `<tr><td>${i ? "" : `${gradeCell(v.grade)} ${esc(v.name)}`}</td><td>${fmt(s.field)}</td><td class="mono">${s.store ? esc(`${s.store}${s.column ? `.${s.column}` : ""}`) : "—"}</td><td class="num">${fmt(s.fill_pct)}</td><td class="mono">${fmt(s.file)}</td></tr>`)).join("")}
+    </tbody></table></div>`;
+}
+
+// App Map: pan, zoom, fit, layer switcher, node inspector, overlap/crossing check
+const view = { x: 0, y: 0, k: 1 };
+function applyView() { $("#stage").style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`; }
+function svgSize() { const s = $("#stage svg"); if (!s) return null; const vb = s.viewBox.baseVal; return vb && vb.width ? { w: vb.width, h: vb.height } : { w: s.clientWidth, h: s.clientHeight }; }
+function fit() {
+  const sz = svgSize(); if (!sz) return; const vp = $("#viewport").getBoundingClientRect();
+  view.k = Math.min(vp.width / sz.w, vp.height / sz.h) * 0.95; view.x = (vp.width - sz.w * view.k) / 2; view.y = (vp.height - sz.h * view.k) / 2; applyView();
+}
+function zoomAt(f, cx, cy) {
+  const vp = $("#viewport").getBoundingClientRect(); cx ??= vp.width / 2; cy ??= vp.height / 2;
+  const k = Math.min(8, Math.max(0.05, view.k * f)); view.x = cx - ((cx - view.x) * k) / view.k; view.y = cy - ((cy - view.y) * k) / view.k; view.k = k; applyView();
+}
+$("#zoom-in").onclick = () => zoomAt(1.25); $("#zoom-out").onclick = () => zoomAt(0.8); $("#fit").onclick = fit;
+$("#actual").onclick = () => { view.k = 1; view.x = 0; view.y = 0; applyView(); };
+$("#viewport").addEventListener("wheel", (e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.1 : 0.9, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+let drag = null;
+$("#viewport").addEventListener("pointerdown", (e) => { drag = { x: e.clientX - view.x, y: e.clientY - view.y, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); e.currentTarget.classList.add("dragging"); });
+$("#viewport").addEventListener("pointermove", (e) => { if (!drag) return; drag.moved = true; view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; applyView(); });
+$("#viewport").addEventListener("pointerup", (e) => { e.currentTarget.classList.remove("dragging"); const moved = drag?.moved; drag = null; if (!moved) { const n = e.target.closest?.("g.node"); if (n) inspectNode(nodeIdOf(n)); } });
+
+// mermaid-cli writes node ids as "<svg-id>-flowchart-<nodeId>-<n>".
+function nodeIdOf(el) { return (el.id.match(/flowchart-(.+)-\d+$/) || [])[1] || el.dataset.id || el.id; }
+function findNodeEl(id) { const s = $("#stage svg"); if (!s) return null; return [...s.querySelectorAll("g.node")].find((n) => nodeIdOf(n) === id) || null; }
+
+async function loadLayer() {
+  const layers = state.map?.layers || [];
+  if (!layers.length) { $("#stage").innerHTML = ""; $("#map-check").textContent = "No map layers found in map/."; state.mapLoaded = true; renderInspector(); return; }
+  const layer = layers.find((l) => l.id === $("#layer").value) || layers[0];
+  const file = String(layer.file || `${layer.id}.svg`).split("/").pop();
+  try {
+    const r = await fetch(`/map/${encodeURIComponent(file)}`); if (!r.ok) throw new Error(`${r.status}`);
+    const doc = new DOMParser().parseFromString(await r.text(), "image/svg+xml");
+    const svg = doc.documentElement;
+    if (svg.nodeName !== "svg") throw new Error("not an SVG");
+    for (const s of svg.querySelectorAll("script, foreignObject")) s.remove();
+    for (const el of svg.querySelectorAll("*")) for (const at of [...el.attributes]) if (/^on/i.test(at.name)) el.removeAttribute(at.name);
+    $("#stage").replaceChildren(document.importNode(svg, true));
+    state.mapLoaded = true;
+    requestAnimationFrame(() => { fit(); const c = checkMap(); $("#map-check").textContent = `${c.overlaps} overlaps · ${c.crossings} crossings · ${c.nodes} nodes`; });
+  } catch (err) { $("#stage").innerHTML = ""; $("#map-check").textContent = `Could not load ${file}: ${err.message}`; }
+  renderInspector();
+}
+$("#layer").onchange = () => { store("audit-layer", $("#layer").value); loadLayer(); };
+
+// Geometry check in the SVG's own coordinates. Exposed as window.auditMapCheck() for automation.
+function checkMap() {
+  const svg = $("#stage svg"); if (!svg) return { nodes: 0, overlaps: 0, crossings: 0 };
+  const inv = svg.getScreenCTM().inverse();
+  const toRoot = (el, p) => { const pt = svg.createSVGPoint(); pt.x = p.x; pt.y = p.y; return pt.matrixTransform(inv.multiply(el.getScreenCTM())); };
+  const rects = [...svg.querySelectorAll("g.node")].map((n) => {
+    const b = n.getBBox(); const p1 = toRoot(n, { x: b.x, y: b.y }), p2 = toRoot(n, { x: b.x + b.width, y: b.y + b.height });
+    return { x1: Math.min(p1.x, p2.x), y1: Math.min(p1.y, p2.y), x2: Math.max(p1.x, p2.x), y2: Math.max(p1.y, p2.y) };
+  });
+  let overlaps = 0;
+  for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+    const a = rects[i], b = rects[j];
+    if (Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) > 1 && Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1) > 1) overlaps++;
+  }
+  const paths = [...new Set(svg.querySelectorAll(".edgePaths path, path.flowchart-link, path[data-edge]"))];
+  const polys = paths.map((p) => { const L = p.getTotalLength(), n = Math.max(2, Math.ceil(L / 6)); return Array.from({ length: n + 1 }, (_, i) => toRoot(p, p.getPointAtLength((L * i) / n))); });
+  const cross = (p, q, r, s) => { const d = (q.x - p.x) * (s.y - r.y) - (q.y - p.y) * (s.x - r.x); if (Math.abs(d) < 1e-9) return false;
+    const t = ((r.x - p.x) * (s.y - r.y) - (r.y - p.y) * (s.x - r.x)) / d, u = ((r.x - p.x) * (q.y - p.y) - (r.y - p.y) * (q.x - p.x)) / d; return t > 0 && t < 1 && u > 0 && u < 1; };
+  const near = (pt, poly) => Math.hypot(pt.x - poly[0].x, pt.y - poly[0].y) < 8 || Math.hypot(pt.x - poly.at(-1).x, pt.y - poly.at(-1).y) < 8;
+  let crossings = 0;
+  for (let i = 0; i < polys.length; i++) for (let j = i + 1; j < polys.length; j++) {
+    const A = polys[i], B = polys[j]; let hit = false;
+    for (let a = 0; a < A.length - 1 && !hit; a++) for (let b = 0; b < B.length - 1 && !hit; b++)
+      if (cross(A[a], A[a + 1], B[b], B[b + 1]) && !near(A[a], A) && !near(A[a], B) && !near(B[b], A) && !near(B[b], B)) hit = true;
+    if (hit) crossings++;
+  }
+  return { nodes: rects.length, edges: polys.length, overlaps, crossings };
+}
+window.auditMapCheck = checkMap;
+
+function renderInspector(selected) {
+  const m = state.map?.map; const q = $("#node-search").value.trim().toLowerCase();
+  if (!m) { $("#inspector").innerHTML = `<div class="empty">No app-map.json.</div>`; return; }
+  if (selected) {
+    const n = m.nodes.find((x) => x.id === selected) || { id: selected };
+    const out = m.edges.filter((e) => e.from === selected), inc = m.edges.filter((e) => e.to === selected);
+    const edge = (e, other) => `<li data-node="${esc(other)}"><span class="muted">${esc(e.type)}</span> ${esc(other)}${e.file ? `<div class="mono muted">${esc(e.file)}</div>` : ""}</li>`;
+    $("#inspector").innerHTML = `<button type="button" id="insp-back">← All nodes</button>
+      <h3>${esc(n.label || n.id)}</h3><p class="muted">${esc(n.kind)}${n.domain ? ` · ${esc(n.domain)}` : ""}</p>${n.file ? `<p><code>${esc(n.file)}</code></p>` : ""}
+      <h3>Out (${out.length})</h3><ul class="plain">${out.map((e) => edge(e, e.to)).join("") || "<li class='muted'>None</li>"}</ul>
+      <h3>In (${inc.length})</h3><ul class="plain">${inc.map((e) => edge(e, e.from)).join("") || "<li class='muted'>None</li>"}</ul>`;
+    return;
+  }
+  const nodes = m.nodes.filter((n) => !q || `${n.id} ${n.label} ${n.kind} ${n.file} ${n.domain}`.toLowerCase().includes(q));
+  $("#inspector").innerHTML = `<p class="muted">${m.nodes.length} nodes · ${m.edges.length} edges</p><ul class="plain">${nodes.slice(0, 300).map((n) => `<li data-node="${esc(n.id)}"><strong>${esc(n.label || n.id)}</strong> <span class="muted">${esc(n.kind)}</span></li>`).join("") || "<li class='muted'>No match.</li>"}</ul>`;
+}
+$("#inspector").onclick = (e) => { if (e.target.id === "insp-back") return renderInspector(); const li = e.target.closest("li[data-node]"); if (li) inspectNode(li.dataset.node); };
+$("#node-search").oninput = () => renderInspector();
+function inspectNode(id) {
+  for (const el of document.querySelectorAll("#stage .hl")) el.classList.remove("hl");
+  const el = findNodeEl(id);
+  if (el) { el.classList.add("hl"); const b = el.getBoundingClientRect(), vp = $("#viewport").getBoundingClientRect(); view.x += vp.left + vp.width / 2 - (b.left + b.width / 2); view.y += vp.top + vp.height / 2 - (b.top + b.height / 2); applyView(); }
+  renderInspector(id);
+}
+
+async function boot() {
+  try {
+    const [ar, mr] = await Promise.all([fetch("/api/audit"), fetch("/api/map")]);
+    if (!ar.ok) throw new Error((await ar.json()).error || `audit ${ar.status}`);
+    state.audit = await ar.json(); state.map = mr.ok ? await mr.json() : null;
+  } catch (err) { $("#subtitle").textContent = `Could not load the audit: ${err.message}`; return; }
+  const a = state.audit;
+  $("#title").textContent = `${a.app?.name || "App"} audit`;
+  document.title = `${a.app?.name || "App"} audit`;
+  $("#subtitle").textContent = `${a.summary.views} views · ${a.map.nodes} map nodes · built ${new Date(a.generated_at).toLocaleString()}`;
+  const layers = state.map?.layers || [];
+  $("#layer").innerHTML = layers.map((l) => `<option value="${esc(l.id)}">${esc(l.title || l.id)}</option>`).join("");
+  const savedLayer = store("audit-layer"); if (savedLayer && layers.some((l) => l.id === savedLayer)) $("#layer").value = savedLayer;
+  renderOverview(); renderViews(); renderJourneys(); renderSlop(); renderData();
+  const tab = store("audit-tab"); showTab(document.getElementById(`tab-${tab}`) ? tab : "overview");
+}
+boot();
+</script>
+</body>
+</html>

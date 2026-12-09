@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Batch Review</title>
+<link rel="stylesheet" href="/tokens.css">
+<style>
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--fg);
+  font: var(--font-size-2)/var(--line-height-body) var(--font-text);
+  overflow-wrap: anywhere;
+}
+main { max-width: 1240px; margin: auto; padding: var(--space-5); }
+h1, h2, h3, p, figure { margin: 0; }
+h1, h2, h3 { line-height: var(--line-height-heading); }
+h1 { font-size: var(--font-size-5); }
+h2 { font-size: var(--font-size-3); }
+h3 { font-size: var(--font-size-2); }
+small, .muted { color: var(--fg-muted); }
+small, .meta { font-size: var(--font-size-1); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, input[type=search], select, textarea {
+  background: var(--surface-2);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-2);
+}
+button { min-height: var(--touch); padding: var(--space-1) var(--space-3); cursor: pointer; }
+button:hover:not(:disabled) { background: var(--surface-3); }
+button:disabled { cursor: default; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+button.primary:disabled { opacity: 0.6; }
+input[type=search], select, textarea { width: 100%; padding: var(--space-2); min-height: var(--touch); }
+textarea { display: block; resize: vertical; min-height: 68px; }
+textarea[readonly] { opacity: 0.85; }
+input[type=checkbox] { accent-color: var(--accent); }
+
+.topline, .heading, .actions, .toolbar, .spread, .choice-row, .legend, .dialog-actions {
+  display: flex; align-items: center; gap: var(--space-2);
+}
+.topline, .heading, .spread { justify-content: space-between; }
+.topline { padding-bottom: var(--space-3); border-bottom: 1px solid var(--hairline); }
+.brand { font-weight: 600; letter-spacing: 0.035em; }
+.heading { align-items: flex-end; gap: var(--space-4); margin: var(--space-5) 0 var(--space-4); }
+.heading p { margin-top: var(--space-2); }
+.actions, .choice-row, .legend, .dialog-actions { flex-wrap: wrap; }
+.actions { justify-content: flex-end; flex: 0 0 auto; }
+#status { min-height: 1.5em; margin-bottom: var(--space-3); }
+.problem { color: var(--status-danger-ink); }
+.overview {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-3);
+  margin-bottom: var(--space-5);
+}
+.overview > section { min-width: 0; padding: var(--space-4); }
+.overview > section + section { border-left: 1px solid var(--hairline); }
+.overview h2 { font-size: var(--font-size-2); margin-bottom: var(--space-3); }
+.bar { display: flex; overflow: hidden; height: 10px; background: var(--surface-3); border-radius: var(--radius-round); }
+.bar span { flex: var(--proportion) 0 0; min-width: 0; background: var(--series, var(--surface-3)); }
+.approve { --series: var(--status-ok); --series-ink: var(--status-ok-ink); }
+.hold { --series: var(--status-warn); --series-ink: var(--status-warn-ink); }
+.deny { --series: var(--status-danger); --series-ink: var(--status-danger-ink); }
+.supersede { --series: var(--status-info); --series-ink: var(--status-info-ink); }
+.legend { margin-top: var(--space-3); gap: var(--space-1) var(--space-3); }
+.legend span { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.legend i { display: block; width: 8px; height: 8px; background: var(--series, var(--hairline-strong)); border-radius: 2px; }
+.distribution { display: grid; gap: var(--space-1); }
+.category-bar {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) auto;
+  gap: var(--space-2); align-items: center; padding: 0 var(--space-1); text-align: left;
+  background: transparent; border-color: transparent; min-height: 24px;
+}
+.category-bar progress { height: 6px; }
+progress { appearance: none; width: 100%; height: 10px; border: 0; border-radius: var(--radius-round); overflow: hidden; background: var(--surface-3); }
+progress::-webkit-progress-bar { background: var(--surface-3); }
+progress::-webkit-progress-value { background: var(--status-info); border-radius: var(--radius-round); }
+progress::-moz-progress-bar { background: var(--status-info); border-radius: var(--radius-round); }
+#progress-label { margin-top: var(--space-2); }
+
+.tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); border-bottom: 1px solid var(--hairline); margin-bottom: var(--space-4); }
+.tabs button { background: transparent; border-color: transparent; border-radius: var(--radius-2) var(--radius-2) 0 0; }
+.tabs button[aria-selected=true] {
+  border-color: var(--hairline);
+  border-bottom-color: var(--status-info);
+  background: var(--surface-1);
+  font-weight: 600;
+}
+.priority-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.review-card { min-width: 0; padding: var(--space-4); border: 1px solid var(--hairline); border-radius: var(--radius-3); background: var(--surface-1); }
+.review-card > * + * { margin-top: var(--space-3); }
+.card-heading { display: grid; gap: var(--space-1); }
+.compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.compare section { padding: var(--space-3); background: var(--surface-2); border-radius: var(--radius-2); }
+.compare p { margin-top: var(--space-2); }
+.choice-row button[aria-pressed=true] { color: var(--series-ink); border-color: var(--series); background: var(--surface-3); font-weight: 600; }
+.comment-label { display: grid; gap: var(--space-1); }
+.toggle { display: flex; align-items: baseline; gap: var(--space-1); }
+.toggle input { flex: 0 0 auto; }
+
+.toolbar { align-items: end; flex-wrap: wrap; margin-bottom: var(--space-3); }
+.toolbar label { display: grid; gap: var(--space-1); }
+.toolbar label:first-child { flex: 1 1 220px; }
+.toolbar label:nth-child(2) { flex: 0 1 180px; }
+.catalogue { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.item-list { display: grid; max-height: 540px; overflow: auto; gap: var(--space-1); padding: var(--space-1); }
+.item-list button { display: grid; justify-items: start; text-align: left; padding: var(--space-2) var(--space-3); background: var(--surface-1); border-color: var(--hairline); }
+.item-list button[aria-current=true] { border-color: var(--status-info); background: var(--surface-2); }
+.item-list small { color: var(--series-ink, var(--fg-muted)); }
+
+dialog { width: min(460px, calc(100% - 32px)); padding: var(--space-4); color: var(--fg); background: var(--surface-1); border: 1px solid var(--hairline-strong); border-radius: var(--radius-3); }
+dialog::backdrop { background: color-mix(in srgb, var(--ground) 75%, transparent); }
+dialog > * + * { margin-top: var(--space-3); }
+.dialog-actions { justify-content: flex-end; }
+kbd { border: 1px solid var(--hairline-strong); padding: 0 var(--space-1); border-radius: var(--radius-1); }
+
+@media (max-width: 760px) {
+  .priority-grid, .catalogue { grid-template-columns: minmax(0, 1fr); }
+  .item-list { max-height: 248px; }
+  .heading { display: grid; }
+  .actions { justify-content: flex-start; }
+}
+@media (max-width: 560px) {
+  main { padding: var(--space-3); }
+  h1 { font-size: var(--font-size-4); }
+  .overview { grid-template-columns: minmax(0, 1fr); margin-bottom: var(--space-4); }
+  .overview > section { padding: var(--space-3); }
+  .overview > section + section { border-left: 0; border-top: 1px solid var(--hairline); }
+  .review-card, .compare section { padding: var(--space-3); }
+  .toolbar label:nth-child(2) { flex: 1 1 130px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="topline">
+    <span class="brand" id="brand">Batch Review</span>
+    <button type="button" id="theme" aria-pressed="false">Light theme</button>
+  </div>
+  <header>
+    <div class="heading">
+      <div><h1 id="title">Batch review</h1><p id="description" class="muted"></p></div>
+      <div class="actions">
+        <button id="copy" type="button" disabled>Copy Summary</button>
+        <button id="submit" type="button" class="primary" disabled>Submit Review</button>
+      </div>
+    </div>
+    <p id="status" class="meta muted" role="status">Loading review…</p>
+    <div id="overview" class="overview" hidden>
+      <section>
+        <h2>Decisions</h2>
+        <div id="decision-bar" class="bar" role="img"></div>
+        <div id="legend" class="legend meta"></div>
+      </section>
+      <section>
+        <h2>Items by category</h2>
+        <div class="distribution" id="distribution"></div>
+      </section>
+      <section>
+        <h2>Review progress</h2>
+        <progress id="progress" aria-label="Items reviewed"></progress>
+        <p id="progress-label" class="meta muted"></p>
+      </section>
+    </div>
+  </header>
+  <div id="workspace" hidden>
+    <nav class="tabs" role="tablist" aria-label="Review views">
+      <button id="priority-tab" type="button" role="tab" aria-selected="true" aria-controls="priority">Start Here · Needs Your Call</button>
+      <button id="all-tab" type="button" role="tab" aria-selected="false" aria-controls="all" tabindex="-1">All items</button>
+    </nav>
+    <section id="priority" role="tabpanel" aria-labelledby="priority-tab">
+      <div class="priority-grid" id="priority-cards"></div>
+    </section>
+    <section id="all" role="tabpanel" aria-labelledby="all-tab" hidden>
+      <div class="toolbar">
+        <label class="meta">Search items <input type="search" id="search" placeholder="Title, category or text"></label>
+        <label class="meta">Category <select id="category"><option value="">All categories</option></select></label>
+        <button type="button" id="show-shortcuts">Shortcuts</button>
+      </div>
+      <div class="catalogue"><div class="item-list" id="item-list" aria-label="Matching items"></div><div id="detail"></div></div>
+    </section>
+  </div>
+</main>
+<dialog id="submit-dialog" aria-labelledby="submit-title">
+  <h2 id="submit-title">Submit this review?</h2>
+  <p id="submit-description"></p>
+  <p id="submit-error" class="problem" role="alert" hidden></p>
+  <div class="dialog-actions">
+    <button type="button" id="cancel-submit" autofocus>Cancel</button>
+    <button type="button" id="confirm-submit" class="primary">Submit Review</button>
+  </div>
+</dialog>
+<dialog id="copy-dialog" aria-labelledby="copy-title">
+  <h2 id="copy-title">Copy Summary</h2>
+  <textarea id="summary-text" aria-label="Review summary" readonly rows="8"></textarea>
+  <div class="dialog-actions"><button type="button" id="close-copy">Close</button></div>
+</dialog>
+<dialog id="shortcuts" aria-labelledby="shortcuts-title">
+  <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+  <p><kbd>J</kbd> Next item · <kbd>K</kbd> Previous item</p>
+  <p><kbd>A</kbd> Approve · <kbd>H</kbd> Hold · <kbd>D</kbd> Deny</p>
+  <p><kbd>C</kbd> Focus the comment</p>
+  <div class="dialog-actions"><button type="button" id="close-shortcuts">Close</button></div>
+</dialog>
+<script>
+const $ = selector => document.querySelector(selector);
+const choices = { approve: 'Approve', hold: 'Hold', deny: 'Deny', supersede: 'Supersede' };
+const tabs = [...document.querySelectorAll('[role=tab]')];
+let data;
+let receipt;
+let review;
+let categories;
+let selected;
+let editCount = 0;
+let savedCount = 0;
+let saveTimer;
+let draftWrite = Promise.resolve();
+let submitting = false;
+
+function node(tag, className, value) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (value !== undefined) element.textContent = value;
+  return element;
+}
+
+function status(message, problem = false) {
+  $('#status').textContent = message;
+  $('#status').classList.toggle('problem', problem);
+}
+
+async function api(path, input) {
+  const options = input === undefined ? {} : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  };
+  const response = await fetch(path, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'The request failed.');
+  return result;
+}
+
+const locked = () => receipt.status === 'submitted';
+const entryFor = item => Object.hasOwn(review, item.id) ? review[item.id] : { decision: '', comment: '' };
+const reviewedCount = () => data.items.filter(item => entryFor(item).decision).length;
+const pendingCount = () => data.items.length - reviewedCount();
+
+function draftChanged(item, patch) {
+  review[item.id] = { ...entryFor(item), ...patch };
+  editCount += 1;
+  clearTimeout(saveTimer);
+  status('Saving draft…');
+  saveTimer = setTimeout(saveDraft, 350);
+}
+
+function saveDraft() {
+  draftWrite = draftWrite.then(async () => {
+    if (savedCount === editCount || submitting || locked()) return;
+    const version = editCount;
+    receipt = await api('/api/save-draft', { revision: receipt.revision, review });
+    savedCount = version;
+    if (version === editCount) status('Draft saved');
+  }).catch(error => status(error.message, true));
+  return draftWrite;
+}
+
+function drawCharts() {
+  const series = Object.entries(choices).map(([key, label]) => ({
+    key, label, count: data.items.filter(item => entryFor(item).decision === key).length,
+  }));
+  series.push({ key: '', label: 'Pending', count: pendingCount() });
+  $('#decision-bar').setAttribute('aria-label', series.map(({ label, count }) => count + ' ' + label).join(', '));
+  $('#decision-bar').replaceChildren(...series.filter(series => series.count).map(({ key, count }) => {
+    const part = node('span', key);
+    part.style.setProperty('--proportion', count);
+    return part;
+  }));
+  $('#legend').replaceChildren(...series.map(({ key, label, count }) => {
+    const item = node('span', key);
+    item.append(node('i'), document.createTextNode(count + ' ' + label));
+    return item;
+  }));
+  $('#progress').max = Math.max(1, data.items.length);
+  $('#progress').value = reviewedCount();
+  $('#progress-label').textContent = reviewedCount() + ' reviewed · ' + pendingCount() + ' pending';
+}
+
+function drawCategories() {
+  $('#distribution').replaceChildren(...Array.from(categories, ([category, count]) => {
+    const button = node('button', 'category-bar meta');
+    const bar = node('progress');
+    bar.max = data.items.length;
+    bar.value = count;
+    bar.setAttribute('aria-hidden', 'true');
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Show ' + category + ' (' + count + ' items)');
+    button.append(node('span', '', category), bar, node('span', '', count));
+    button.addEventListener('click', () => {
+      $('#category').value = category;
+      $('#search').value = '';
+      selectTab('all');
+      $('#category').focus();
+    });
+    return button;
+  }));
+  for (const category of categories.keys()) {
+    const option = node('option', '', category);
+    option.value = category;
+    $('#category').append(option);
+  }
+}
+
+function selectTab(id) {
+  for (const tab of tabs) {
+    const panel = tab.getAttribute('aria-controls');
+    tab.setAttribute('aria-selected', panel === id);
+    tab.tabIndex = panel === id ? 0 : -1;
+    $('#' + panel).hidden = panel !== id;
+  }
+  if (id === 'all') drawCatalogue();
+  else drawPriority();
+}
+
+function decisionClick(item, decision) {
+  if (locked() || submitting || !item.options.includes(decision)) return;
+  draftChanged(item, { decision: entryFor(item).decision === decision ? '' : decision });
+  drawCharts();
+  if ($('#all').hidden) drawPriority();
+  else drawCatalogue();
+}
+
+function card(item) {
+  const entry = entryFor(item);
+  const article = node('article', 'review-card');
+  const heading = node('div', 'card-heading');
+  heading.append(node('p', 'meta muted', item.category), node('h2', '', item.title));
+  article.append(heading, node('p', '', item.summary));
+
+  if (item.comparison) {
+    const compare = node('div', 'compare');
+    for (const { label, text } of item.comparison) {
+      const side = node('section');
+      side.append(node('h3', '', label), node('p', 'muted', text));
+      compare.append(side);
+    }
+    article.append(compare);
+  }
+
+  const row = node('div', 'choice-row');
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', 'Decision for ' + item.title);
+  for (const option of item.options) {
+    const button = node('button', option, choices[option]);
+    button.type = 'button';
+    button.dataset.choice = option;
+    button.disabled = locked() || submitting;
+    button.setAttribute('aria-pressed', entry.decision === option);
+    button.addEventListener('click', () => {
+      decisionClick(item, option);
+      const panel = $('#all').hidden ? '#priority' : '#all';
+      document.querySelector(panel + ' [data-item="' + item.id + '"] [data-choice="' + option + '"]')?.focus();
+    });
+    row.append(button);
+  }
+  article.dataset.item = item.id;
+  article.append(row);
+
+  if (item.toggle) {
+    const label = node('label', 'toggle meta');
+    const toggle = node('input');
+    toggle.type = 'checkbox';
+    toggle.checked = entry.enabled ?? item.toggle.default ?? false;
+    toggle.disabled = locked() || submitting;
+    toggle.addEventListener('change', () => draftChanged(item, { enabled: toggle.checked }));
+    label.append(toggle, document.createTextNode(item.toggle.label));
+    article.append(label);
+  }
+
+  const comment = node('label', 'comment-label meta');
+  const area = node('textarea');
+  area.value = entry.comment;
+  area.maxLength = 4000;
+  area.readOnly = locked() || submitting;
+  area.placeholder = item.commentPrompt || 'Add a note for the coordinator';
+  area.addEventListener('input', () => draftChanged(item, { comment: area.value }));
+  comment.append(document.createTextNode('Comment'), area);
+  article.append(comment);
+  return article;
+}
+
+function drawPriority() {
+  const cards = data.items.filter(item => item.priority).map(card);
+  $('#priority-cards').replaceChildren(...(cards.length ? cards : [node('p', 'muted', 'No items need an early decision.')]));
+}
+
+function filteredItems() {
+  const search = $('#search').value.trim().toLowerCase();
+  const category = $('#category').value;
+  return data.items.filter(item => (!category || item.category === category) &&
+    [item.title, item.category, item.summary, ...(item.comparison ?? []).map(side => side.text)]
+      .join(' ').toLowerCase().includes(search));
+}
+
+function drawCatalogue() {
+  const items = filteredItems();
+  const active = items.find(item => item.id === selected) ?? items[0];
+  selected = active?.id;
+  $('#item-list').replaceChildren(...items.map(item => {
+    const button = node('button');
+    const { decision } = entryFor(item);
+    button.type = 'button';
+    button.setAttribute('aria-current', item === active);
+    button.append(node('strong', '', item.title), node('small', decision, item.category + ' · ' + (choices[decision] || 'Pending')));
+    button.addEventListener('click', () => {
+      selected = item.id;
+      drawCatalogue();
+      if (window.matchMedia('(max-width: 760px)').matches) {
+        $('#detail').scrollIntoView({ block: 'start' });
+      } else {
+        $('#item-list [aria-current=true]')?.focus();
+      }
+    });
+    return button;
+  }));
+  $('#detail').replaceChildren(active ? card(active) : node('p', 'muted', 'No matching review items.'));
+}
+
+function showReceiptStatus() {
+  if (!locked()) {
+    status(receipt.revision ? 'Draft saved' : pendingCount() + ' items to review');
+    return;
+  }
+  const delivered = receipt.coordinator?.delivered;
+  $('#submit').textContent = delivered ? 'Submitted' : 'Retry Delivery';
+  $('#submit').disabled = !!delivered;
+  status(delivered ? 'Submitted to coordinator' : receipt.coordinator?.delivery_error || 'Review saved · delivery unconfirmed', !delivered);
+}
+
+async function submit() {
+  submitting = true;
+  $('#confirm-submit').disabled = true;
+  $('#cancel-submit').disabled = true;
+  $('#submit-error').hidden = true;
+  try {
+    clearTimeout(saveTimer);
+    await draftWrite;
+    receipt = await api('/api/submit-review', { revision: receipt.revision, review });
+    review = receipt.review;
+    savedCount = editCount;
+    $('#submit-dialog').close();
+    showReceiptStatus();
+  } catch (error) {
+    $('#submit-error').textContent = error.message;
+    $('#submit-error').hidden = false;
+  } finally {
+    submitting = false;
+    $('#confirm-submit').disabled = false;
+    $('#cancel-submit').disabled = false;
+    if (locked()) {
+      drawPriority();
+      drawCatalogue();
+    }
+  }
+}
+
+function summary() {
+  const lines = [
+    data.brandName + ' · ' + data.title,
+    reviewedCount() + ' reviewed · ' + pendingCount() + ' pending',
+    'Review status: ' + receipt.status,
+  ];
+  if (receipt.submission_id) lines.push('Submission: ' + receipt.submission_id);
+  for (const item of data.items) {
+    const entry = entryFor(item);
+    lines.push(item.title + ' — ' + (choices[entry.decision] || 'Pending'));
+    if (item.toggle) lines.push(item.toggle.label + ': ' + ((entry.enabled ?? item.toggle.default) ? 'On' : 'Off'));
+    if (entry.comment) lines.push('Comment: ' + entry.comment);
+  }
+  return lines.join('\n');
+}
+
+const theme = $('#theme');
+function applyTheme(value) {
+  document.documentElement.dataset.theme = value;
+  theme.setAttribute('aria-pressed', value === 'light');
+  theme.textContent = value === 'light' ? 'Dark theme' : 'Light theme';
+}
+applyTheme(localStorage.getItem('batch-review-theme') === 'light' ? 'light' : 'dark');
+theme.addEventListener('click', () => {
+  const value = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  localStorage.setItem('batch-review-theme', value);
+  applyTheme(value);
+});
+
+for (const tab of tabs) tab.addEventListener('click', () => selectTab(tab.getAttribute('aria-controls')));
+$('#search').addEventListener('input', drawCatalogue);
+$('#category').addEventListener('change', drawCatalogue);
+$('#show-shortcuts').addEventListener('click', () => $('#shortcuts').showModal());
+$('#close-shortcuts').addEventListener('click', () => $('#shortcuts').close());
+$('#cancel-submit').addEventListener('click', () => $('#submit-dialog').close());
+$('#submit-dialog').addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
+$('#confirm-submit').addEventListener('click', submit);
+$('#submit').addEventListener('click', () => {
+  $('#submit-title').textContent = locked() ? 'Retry coordinator delivery?' : 'Submit this review?';
+  $('#submit-description').textContent = locked()
+    ? 'Your decisions are saved in the private receipt.'
+    : reviewedCount() + ' reviewed · ' + pendingCount() + ' pending. Submit saves the receipt and sends a summary to the coordinator.';
+  $('#confirm-submit').textContent = locked() ? 'Retry Delivery' : 'Submit Review';
+  $('#submit-error').hidden = true;
+  $('#submit-dialog').showModal();
+});
+$('#close-copy').addEventListener('click', () => $('#copy-dialog').close());
+$('#copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(summary());
+    status('Summary copied');
+  } catch {
+    const area = $('#summary-text');
+    area.value = summary();
+    $('#copy-dialog').showModal();
+    area.select();
+  }
+});
+
+document.addEventListener('keydown', event => {
+  const tabIndex = tabs.indexOf(event.target);
+  const offset = { ArrowLeft: -1, ArrowRight: 1 };
+  if (tabIndex !== -1 && event.key in offset) {
+    event.preventDefault();
+    const tab = tabs[(tabIndex + offset[event.key] + tabs.length) % tabs.length];
+    tab.click();
+    tab.focus();
+    return;
+  }
+  if ($('#all').hidden || !selected || event.metaKey || event.ctrlKey || event.altKey ||
+      event.target.closest?.('input, textarea, select, dialog, [contenteditable]')) return;
+  const key = event.key.toLowerCase();
+  const items = filteredItems();
+  const index = items.findIndex(item => item.id === selected);
+  if (!['j', 'k', 'a', 'h', 'd', 'c'].includes(key) || index < 0) return;
+  event.preventDefault();
+  if (key === 'c') return $('#detail textarea')?.focus();
+  if (key === 'j' || key === 'k') {
+    const next = items[index + (key === 'j' ? 1 : -1)];
+    if (!next) return;
+    selected = next.id;
+    drawCatalogue();
+    $('#item-list [aria-current=true]')?.focus({ preventScroll: true });
+    $('#item-list [aria-current=true]')?.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  decisionClick(items[index], { a: 'approve', h: 'hold', d: 'deny' }[key]);
+});
+
+async function init() {
+  [data, receipt] = await Promise.all([api('/api/review-data'), api('/api/decisions')]);
+  review = Object.assign(Object.create(null), receipt.review);
+  categories = new Map();
+  for (const item of data.items) categories.set(item.category, (categories.get(item.category) ?? 0) + 1);
+  data.brandName = data.brandName || 'Batch Review';
+  document.title = data.title + ' · ' + data.brandName;
+  $('#brand').textContent = data.brandName;
+  $('#title').textContent = data.title;
+  $('#description').textContent = data.description || '';
+  $('#copy').disabled = false;
+  $('#submit').disabled = false;
+  showReceiptStatus();
+  drawCharts();
+  drawCategories();
+  drawPriority();
+  $('#overview').hidden = false;
+  $('#workspace').hidden = false;
+}
+
+init().catch(error => status(error.message, true));
+</script>
+</body>
+</html>

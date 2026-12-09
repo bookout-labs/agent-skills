@@ -1,0 +1,52 @@
+{
+  "name": "Synthetic data canary",
+  "baseUrl": "https://example.invalid",
+  "timeoutMs": 10000,
+  "auth": {
+    "envFile": "canary.env",
+    "headerName": "Authorization",
+    "envVar": "CANARY_TOKEN",
+    "prefix": "Bearer "
+  },
+  "coordinatorThreadFile": "coordinator.thread",
+  "t3Cli": "~/.local/bin/t3",
+  "checks": [
+    {
+      "id": "activity-email",
+      "title": "Known record has email activity",
+      "path": "/api/records/synthetic-record-001/activity?kind=email",
+      "method": "GET",
+      "expectStatus": 200,
+      "assertions": [
+        { "type": "json_min_number", "path": "summary.emailCount", "min": 1 },
+        { "type": "json_min_length", "path": "items", "min": 1 }
+      ]
+    },
+    {
+      "id": "relationship-orphans",
+      "title": "Top relationships have connections",
+      "path": "/api/relationships?limit=20",
+      "assertions": [
+        { "type": "json_max_zero_ratio", "path": "items", "field": "connections", "limit": 20, "maxRatio": 0.2 }
+      ]
+    },
+    {
+      "id": "calendar-reminders",
+      "title": "Calendar has zero reminders",
+      "path": "/api/calendar?kind=reminder",
+      "assertions": [
+        { "type": "json_equals", "path": "ok", "value": true },
+        { "type": "json_max_length", "path": "items", "max": 0 }
+      ]
+    },
+    {
+      "id": "home-load",
+      "title": "Home loads cleanly",
+      "path": "/",
+      "assertions": [
+        { "type": "html_contains", "text": "data-page=\"home\"" },
+        { "type": "html_not_contains", "text": "data-page-error" }
+      ]
+    }
+  ]
+}

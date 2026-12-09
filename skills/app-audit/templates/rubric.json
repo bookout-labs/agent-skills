@@ -1,0 +1,264 @@
+{
+  "version": 1,
+  "scale": {
+    "min": 0,
+    "max": 5,
+    "note": "Every dimension is an integer or half-step 0-5. A lens that scores 0-100 divides by 20 before writing."
+  },
+  "dimensions": {
+    "data": {
+      "weight": 2.0,
+      "lens": "a",
+      "label": "Data",
+      "question": "Does the view show real, correct, current records from the live store?"
+    },
+    "effective": {
+      "weight": 2.0,
+      "lens": "c",
+      "label": "Effective",
+      "question": "Can a user finish the job this view exists for, end to end?"
+    },
+    "complete": {
+      "weight": 1.5,
+      "lens": "a",
+      "label": "Complete",
+      "question": "Are the fields, panels and states the job needs all present and filled?"
+    },
+    "spatial": {
+      "weight": 1.5,
+      "lens": "b",
+      "label": "Spatial",
+      "question": "Is the first screen dense with useful data, with no overflow or dead chrome?"
+    },
+    "actions": {
+      "weight": 1.5,
+      "lens": "c",
+      "label": "Actions",
+      "question": "Do the controls work, save, and survive reload and deep links?"
+    },
+    "format": {
+      "weight": 1.0,
+      "lens": "b",
+      "label": "Format",
+      "question": "Is the visual craft consistent and free of AI-slop patterns?"
+    },
+    "speed": {
+      "weight": 0.5,
+      "lens": "c",
+      "label": "Speed",
+      "question": "Does the view load and respond fast?"
+    }
+  },
+  "total_weight": 10.0,
+  "max_weighted": 50.0,
+  "pct_formula": "pct = round(sum(score[d] * weight[d]) / (5 * total_weight) * 100)",
+  "grades": [
+    {"grade": "A", "min_pct": 85},
+    {"grade": "B", "min_pct": 72},
+    {"grade": "C", "min_pct": 58},
+    {"grade": "D", "min_pct": 42},
+    {"grade": "F", "min_pct": 0}
+  ],
+  "hard_cap": {
+    "dimensions": [
+      "data",
+      "actions",
+      "effective"
+    ],
+    "rule": "If any listed dimension is 0 (or was never scored), the grade is capped at D when pct >= cap_d_min_pct, otherwise F. The cap never raises a grade.",
+    "cap_d_min_pct": 55,
+    "missing_counts_as_zero": true
+  },
+  "craft_cap": {
+    "grade_ceiling": "B",
+    "dimensions": {
+      "spatial": {
+        "max": 3,
+        "evidence": {
+          "overflow_px": "positive",
+          "page_scroll_px": "workspace_desktop",
+          "occluded": "nonempty",
+          "small_targets": "nonempty"
+        }
+      },
+      "format": {
+        "max": 3,
+        "evidence": {
+          "contrast_failures": "nonempty",
+          "focus_failures": "nonempty",
+          "sticky_tab_failures": "nonempty"
+        }
+      }
+    },
+    "design_principles": true
+  },
+  "spatial_probe": {
+    "viewports": [
+      {
+        "width": 1024,
+        "height": 768,
+        "touch": false
+      },
+      {
+        "width": 1280,
+        "height": 720,
+        "touch": false
+      },
+      {
+        "width": 1440,
+        "height": 900,
+        "touch": false
+      },
+      {
+        "width": 1920,
+        "height": 1080,
+        "touch": false
+      },
+      {
+        "width": 320,
+        "height": 568,
+        "touch": true
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "touch": true
+      },
+      {
+        "width": 700,
+        "height": 900,
+        "touch": true
+      },
+      {
+        "width": 740,
+        "height": 390,
+        "touch": true
+      },
+      {
+        "width": 844,
+        "height": 390,
+        "touch": true
+      }
+    ],
+    "touch_target_min_px": 44,
+    "touch_overlap_tolerance_px": 1,
+    "text_contrast_min": 4.5,
+    "large_text_contrast_min": 3,
+    "component_contrast_min": 3,
+    "focus_ring_min_px": 2,
+    "max_primary_ctas": 2,
+    "min_inner_spacing_px": 8,
+    "spacing_grid_px": 8,
+    "allowed_spacing_px": [
+      0,
+      1,
+      2,
+      4
+    ],
+    "max_type_sizes": 5,
+    "accent_saturation": 0.25,
+    "accent_hue_tolerance_deg": 24,
+    "max_accent_hues": 1,
+    "max_icon_drift_px": 2,
+    "empty_explanation_min_chars": 15,
+    "max_loading_cls": 0.1,
+    "max_loading_height_jump_px": 24,
+    "max_animation_ms": 250,
+    "max_transition_ms": 200,
+    "max_reduced_motion_ms": 50,
+    "max_decorative_effects": 1
+  },
+  "dispositions": {
+    "values": [
+      "keep",
+      "merge",
+      "hide",
+      "retire"
+    ],
+    "intervention_rank": {
+      "keep": 0,
+      "merge": 1,
+      "hide": 2,
+      "retire": 3
+    },
+    "rule": "Majority of the three lens votes. With no majority, the most interventionist vote wins. A view graded D or F can never be 'keep' without a fix: its plan bucket is forced to wave0 or time_warp."
+  },
+  "triage": {
+    "buckets": {
+      "wave0": "Surgical, independent, low-risk fixes: one bug, one migration, one broken control. Ship first, one small PR each or one Wave 0 batch.",
+      "time_warp": "Cross-cutting refactors that touch many views at once: a shared data source, a design-token sweep, a navigation change. Built as one drawing-led batch.",
+      "standalone": "Independent but larger work that belongs in its own PR and review."
+    },
+    "priority": {
+      "P0": "Hard-capped view that is kept, or any finding a lens marks P0.",
+      "P1": "Grade C/D/F, or any finding a lens marks P1.",
+      "P2": "Everything else."
+    }
+  },
+  "slop_checklist": [
+    {"id": "S1", "name": "Fingernail accent strips", "detect": "A colored border-left/border-top (2-6px) on a rounded card or callout used as decoration.", "fix": "Remove the strip; signal state with a label, icon or full-row tint."},
+    {"id": "S2", "name": "Decorative KPI strips", "detect": "A row of stat tiles that repeats numbers already visible below, or numbers nobody acts on.", "fix": "Delete the strip or replace it with the one number that drives an action."},
+    {"id": "S3", "name": "Glassmorphism / blur overuse", "detect": "backdrop-filter or semi-transparent layered panels on ordinary content surfaces.", "fix": "Solid surfaces; reserve blur for a single overlay if any."},
+    {"id": "S4", "name": "Duplicate CSS definitions", "detect": "The same selector or class defined more than once across stylesheets with diverging rules.", "fix": "One definition per class; delete the rest."},
+    {"id": "S5", "name": "Inconsistent border radii", "detect": "More than three distinct hard-coded border-radius values, or radii not drawn from tokens.", "fix": "Two or three radius tokens, used everywhere."},
+    {"id": "S6", "name": "Gratuitous gradients / glows", "detect": "Gradient fills, glowing box-shadows or neon text on non-brand surfaces.", "fix": "Flat fills and one subtle elevation shadow."},
+    {"id": "S7", "name": "Pill / badge spam", "detect": "More than ~3 pills per row, or pills that restate the column header or carry no state.", "fix": "Plain text for static values; keep a pill only for a state the user scans for."},
+    {"id": "S8", "name": "Empty chrome / whitespace waste", "detect": "Above-fold data density below 35% on desktop; oversized headers, hero banners, empty panels.", "fix": "Collapse chrome so records start in the first 200px."},
+    {"id": "S9", "name": "Interactive contrast and focus", "detect": "Check shipped themes for text and placeholder contrast, painted primary button/input/chip borders, a distinct unclipped solid focus-visible ring at least 2px wide, and Shift+Tab clearance under sticky headers.", "fix": "Meet the probe thresholds and reserve enough scroll padding for keyboard focus."},
+    {"id": "S10", "name": "Inconsistent type / spacing", "detect": "More than five computed text sizes, inconsistent spacing grid, or mixed font families.", "fix": "Use a shared type scale and 8px spacing tokens with a compact half-step."},
+    {"id": "S11", "name": "Card-in-card gutters", "detect": "Desktop workspace panes float as rounded boxes inside padded margins or nested cards.", "fix": "Dock panes edge to edge with 1px seams."},
+    {"id": "S12", "name": "Silent overflow", "detect": "Scrollable panes and horizontal filter or tab strips lack a solid fold line while content continues, or show one at the scroll end.", "fix": "Show a solid fold line only when more content follows."},
+    {"id": "S13", "name": "Desktop and phone continuity", "detect": "Master-detail views fail to dock side by side on desktop or swap cleanly with focus return on phone.", "fix": "Dock desktop panes and restore focus to the triggering row when returning on phone."},
+    {"id": "S14", "name": "Modal and async focus", "detect": "Closing a drawer drops focus to BODY, an in-flight write or fetch for A clobbers a newly selected B, or a secondary modal leaves the background drawer trapped as modal.", "fix": "Return focus, scope async results to their originating view, and release the background modal trap."}
+  ],
+  "design_principles": {
+    "hierarchy": {
+      "label": "Visual hierarchy",
+      "dimension": "format"
+    },
+    "breathing_room": {
+      "label": "Internal breathing room",
+      "dimension": "spatial"
+    },
+    "grid_spacing": {
+      "label": "8-point spacing grid",
+      "dimension": "format"
+    },
+    "type_scale": {
+      "label": "Type scale",
+      "dimension": "format"
+    },
+    "accent_discipline": {
+      "label": "Accent discipline",
+      "dimension": "format"
+    },
+    "contrast": {
+      "label": "Contrast and focus",
+      "dimension": "format"
+    },
+    "optical_alignment": {
+      "label": "Optical alignment",
+      "dimension": "format"
+    },
+    "empty_state": {
+      "label": "Empty state",
+      "dimension": "format"
+    },
+    "loading_state": {
+      "label": "Loading skeleton and hydration",
+      "dimension": "spatial"
+    },
+    "micro_interaction": {
+      "label": "Micro-interaction and reduced motion",
+      "dimension": "format"
+    },
+    "affordance": {
+      "label": "Control affordance",
+      "dimension": "format"
+    },
+    "restraint": {
+      "label": "Decorative restraint",
+      "dimension": "format"
+    }
+  }
+}

@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Command Board</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light;
+  --bg:#f4f5f7; --card:#ffffff; --sunk:#eef0f3; --ink:#14171c; --muted:#4b5361; --line:#d3d8df;
+  --accent:#1f4fd1; --on-accent:#ffffff; --ok:#17663a; --warn:#8a4b06; --bad:#b42318; --focus:#1f4fd1;
+  --radius:12px; --shadow:0 1px 2px #14171c14;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg:#0e1116; --card:#161a21; --sunk:#1e232c; --ink:#e8ebf0; --muted:#a6afbd; --line:#2f3642;
+    --accent:#8fb3ff; --on-accent:#0a1530; --ok:#6fdc9a; --warn:#f5c266; --bad:#ff9b8f; --focus:#8fb3ff; --shadow:none;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg:#0e1116; --card:#161a21; --sunk:#1e232c; --ink:#e8ebf0; --muted:#a6afbd; --line:#2f3642;
+  --accent:#8fb3ff; --on-accent:#0a1530; --ok:#6fdc9a; --warn:#f5c266; --bad:#ff9b8f; --focus:#8fb3ff; --shadow:none;
+}
+* { box-sizing:border-box; }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; overflow-wrap:anywhere; }
+h1,h2,h3,p,ul { margin:0; }
+ul { padding:0; list-style:none; }
+a { color:var(--accent); }
+button,textarea { font:inherit; color:inherit; }
+:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.muted { color:var(--muted); }
+.wrap { width:100%; max-width:1120px; margin:0 auto; padding:0 16px; }
+
+.top { background:var(--card); border-bottom:1px solid var(--line); padding:calc(12px + env(safe-area-inset-top)) 0 0; }
+.bar { display:flex; align-items:center; gap:8px; }
+.bar h1 { flex:1; min-width:0; font-size:20px; line-height:1.2; }
+.control { min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); font-weight:600; cursor:pointer; }
+.control:hover { background:var(--sunk); }
+.overall { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:4px 14px; margin-top:12px; }
+.overall .pct { font-size:34px; font-weight:750; line-height:1; font-variant-numeric:tabular-nums; }
+.overall .meter { align-self:end; }
+.overall p { grid-column:2; font-size:14px; }
+.meter { height:10px; border-radius:99px; background:var(--sunk); border:1px solid var(--line); overflow:hidden; }
+.meter > span { display:block; height:100%; width:0; background:var(--accent); border-radius:99px; }
+.pills { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.pill { display:inline-flex; align-items:center; gap:6px; min-height:30px; padding:2px 10px; border:1px solid var(--line); border-radius:99px; background:var(--sunk); font-size:14px; font-weight:600; }
+.dot { width:8px; height:8px; border-radius:50%; background:var(--ok); flex:none; }
+.pill.off .dot { background:var(--bad); }
+.pill .state { color:var(--muted); font-weight:500; }
+.pill.off .state { color:var(--bad); }
+.spend { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; gap:2px 12px; margin:12px 0 14px; padding:10px 14px; border:1px solid var(--line); border-radius:var(--radius); background:var(--sunk); }
+.spend-label { font-size:13px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+.spend-total { grid-row:span 2; font-size:24px; font-weight:750; line-height:1.1; font-variant-numeric:tabular-nums; text-align:right; }
+.spend-split { font-size:14px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.spend-note { grid-column:1 / -1; font-size:13px; color:var(--muted); }
+.spend-note:empty { display:none; }
+.spend.quiet .spend-total { font-size:15px; font-weight:600; color:var(--muted); }
+
+.tabs { position:sticky; top:0; z-index:2; background:var(--card); border-bottom:1px solid var(--line); }
+.tabs .wrap { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding-top:10px; }
+.tab { min-height:46px; padding:0 4px; border:0; border-bottom:3px solid transparent; background:none; color:var(--muted); font-weight:650; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap; }
+.tab[aria-selected="true"] { color:var(--ink); border-bottom-color:var(--accent); }
+.count { min-width:22px; padding:0 6px; border-radius:99px; background:var(--sunk); border:1px solid var(--line); color:var(--ink); font-size:13px; line-height:20px; font-variant-numeric:tabular-nums; }
+.tab[data-tab="inbox"] .count.hot { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+
+main.wrap { padding-top:16px; padding-bottom:calc(32px + env(safe-area-inset-bottom)); }
+.notice { margin-bottom:12px; padding:12px 14px; border:1px solid var(--bad); border-radius:var(--radius); background:var(--card); color:var(--bad); font-weight:600; }
+.grid { display:grid; gap:12px; align-items:start; }
+.card { min-width:0; background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:14px; box-shadow:var(--shadow); display:grid; gap:10px; align-content:start; }
+.card h3 { font-size:17px; line-height:1.3; }
+.card-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.card-head .end { margin-left:auto; }
+.badge { display:inline-block; padding:1px 9px; border-radius:99px; border:1px solid var(--line); background:var(--sunk); color:var(--ink); font-size:13px; font-weight:700; }
+.facts { display:grid; gap:4px; font-size:15px; }
+.facts li { padding-left:14px; position:relative; color:var(--muted); }
+.facts li::before { content:""; position:absolute; left:2px; top:.62em; width:5px; height:5px; border-radius:50%; background:var(--muted); }
+.choices { display:flex; flex-wrap:wrap; gap:8px; }
+.choice { flex:1 1 140px; min-height:48px; padding:8px 14px; border:1px solid var(--accent); border-radius:10px; background:var(--card); color:var(--accent); font-weight:700; cursor:pointer; }
+.choice.primary { background:var(--accent); color:var(--on-accent); }
+.choice:disabled { cursor:progress; }
+.comment { display:grid; gap:4px; font-size:14px; font-weight:600; color:var(--muted); }
+.comment textarea { width:100%; min-height:44px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--sunk); color:var(--ink); font-size:16px; font-weight:400; resize:vertical; }
+.receipt { font-size:14px; font-weight:600; }
+.receipt:empty { display:none; }
+.receipt.ok { color:var(--ok); }
+.receipt.err { color:var(--bad); }
+.receipt.busy { color:var(--muted); }
+
+.lane-top { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+.lane-top h3 { flex:1; min-width:0; }
+.lane-pct { font-size:22px; font-weight:750; font-variant-numeric:tabular-nums; }
+.items { display:grid; gap:0; }
+.item { display:grid; gap:2px; padding:10px 0; border-top:1px solid var(--line); }
+.item-top { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+.item-title { font-weight:650; flex:1 1 160px; min-width:0; }
+.meta { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:14px; color:var(--muted); }
+.eta { color:var(--muted); font-variant-numeric:tabular-nums; }
+.status { font-size:13px; font-weight:700; text-transform:capitalize; color:var(--muted); }
+.status.building { color:var(--accent); }
+.status.review { color:var(--warn); }
+.status.blocked,.status.offline { color:var(--bad); }
+.status.online,.status.done { color:var(--ok); }
+.section-title { font-size:15px; font-weight:700; color:var(--muted); margin:4px 0 8px; text-transform:uppercase; letter-spacing:.04em; }
+.digest-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.digest-row .item-title { flex:1 1 180px; }
+.link-btn { display:inline-flex; align-items:center; min-height:44px; padding:0 12px; border:1px solid var(--line); border-radius:10px; color:var(--accent); background:var(--card); font-weight:650; text-decoration:none; cursor:pointer; }
+.viewer { width:100%; height:70vh; border:1px solid var(--line); border-radius:var(--radius); background:#ffffff; }
+.empty { padding:24px 14px; text-align:center; color:var(--muted); background:var(--card); border:1px dashed var(--line); border-radius:var(--radius); }
+.stack { display:grid; gap:20px; }
+
+@media (min-width:900px) {
+  .bar h1 { font-size:24px; }
+  .tabs .wrap { grid-template-columns:repeat(3,minmax(0,180px)); }
+  .grid.two { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .grid.three { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="bar">
+      <h1 id="title">Command Board</h1>
+      <button type="button" class="control" id="theme" aria-label="Switch theme">Dark</button>
+      <button type="button" class="control" id="refresh">Refresh</button>
+    </div>
+    <div class="overall">
+      <div class="pct" id="pct">–</div>
+      <div class="meter" role="progressbar" aria-label="Overall progress" aria-valuemin="0" aria-valuemax="100" id="meter"><span id="meter-fill"></span></div>
+      <p class="muted" id="overall-meta">Loading…</p>
+    </div>
+    <ul class="pills" id="pills" aria-label="Lanes"></ul>
+    <section class="spend quiet" id="spend" aria-label="7-day spend" aria-live="polite">
+      <span class="spend-label" id="spend-label">7-day spend</span>
+      <span class="spend-total" id="spend-total">Loading…</span>
+      <span class="spend-split" id="spend-split">API-equivalent, all models</span>
+      <span class="spend-note" id="spend-note"></span>
+    </section>
+  </div>
+</header>
+<nav class="tabs" aria-label="Sections">
+  <div class="wrap" role="tablist">
+    <button type="button" class="tab" role="tab" data-tab="inbox" id="tab-inbox" aria-controls="panel-inbox" aria-selected="false">Inbox <span class="count" id="count-inbox">0</span></button>
+    <button type="button" class="tab" role="tab" data-tab="overview" id="tab-overview" aria-controls="panel-overview" aria-selected="false">Overview <span class="count" id="count-overview">0</span></button>
+    <button type="button" class="tab" role="tab" data-tab="shipped" id="tab-shipped" aria-controls="panel-shipped" aria-selected="false">Shipped <span class="count" id="count-shipped">0</span></button>
+  </div>
+</nav>
+<main class="wrap">
+  <div id="notice"></div>
+  <section id="panel-inbox" role="tabpanel" aria-labelledby="tab-inbox" hidden></section>
+  <section id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" hidden></section>
+  <section id="panel-shipped" role="tabpanel" aria-labelledby="tab-shipped" hidden></section>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? '').replace(/[&<>"'`]/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;', '`':'&#96;' })[char]);
+const safeHref = raw => {
+  if (typeof raw !== 'string' || !raw) return '';
+  try {
+    const url = new URL(raw, location.href);
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+  } catch { return ''; }
+};
+const store = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch {} },
+};
+const drafts = new Map();
+const receipts = new Map();
+let data = null;
+let tab = null;
+let openDigest = null;
+let loading = false;
+
+function isoValid(value) { return typeof value === 'string' && Number.isFinite(Date.parse(value)); }
+function when(value, prefix = '') {
+  if (!isoValid(value)) return '';
+  const at = new Date(value);
+  const now = new Date();
+  const fields = at.toDateString() === now.toDateString() ? {}
+    : { month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) };
+  const label = new Intl.DateTimeFormat('en-US', { ...fields, hour: 'numeric', minute: '2-digit' }).format(at).replace(/[  ]/g, ' ');
+  return prefix + label;
+}
+function etaTag(value) {
+  const label = when(value, 'Est. ');
+  return label ? `<time class="eta" datetime="${esc(value)}">${esc(label)}</time>` : '';
+}
+function timeTag(value) {
+  const label = when(value);
+  return label ? `<time datetime="${esc(value)}">${esc(label)}</time>` : '';
+}
+// Lane ids are slugs without ':', so this key is unambiguous and survives HTML attributes.
+const keyOf = ask => `${ask.laneId}:${ask.id}`;
+
+function theme() {
+  const chosen = document.documentElement.dataset.theme;
+  return chosen || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+}
+function paintThemeButton() {
+  const next = theme() === 'dark' ? 'light' : 'dark';
+  $('theme').textContent = next === 'dark' ? 'Dark' : 'Light';
+  $('theme').setAttribute('aria-label', `Switch to ${next} theme`);
+}
+const savedTheme = store.get('command-board-theme');
+if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
+paintThemeButton();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintThemeButton);
+$('theme').addEventListener('click', () => {
+  const next = theme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  store.set('command-board-theme', next);
+  paintThemeButton();
+});
+
+function selectTab(name, focus = false) {
+  tab = name;
+  for (const button of document.querySelectorAll('.tab')) {
+    const on = button.dataset.tab === name;
+    button.setAttribute('aria-selected', String(on));
+    button.tabIndex = on ? 0 : -1;
+    $(`panel-${button.dataset.tab}`).hidden = !on;
+    if (on && focus) button.focus();
+  }
+}
+document.querySelector('[role="tablist"]').addEventListener('click', event => {
+  const button = event.target.closest('.tab');
+  if (button) selectTab(button.dataset.tab);
+});
+document.querySelector('[role="tablist"]').addEventListener('keydown', event => {
+  const order = ['inbox', 'overview', 'shipped'];
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  selectTab(order[(order.indexOf(tab) + step + order.length) % order.length], true);
+});
+
+function renderHeader() {
+  const { overall, lanes, title } = data;
+  document.title = title;
+  $('title').textContent = title;
+  $('pct').textContent = `${overall.percent}%`;
+  $('meter-fill').style.width = `${overall.percent}%`;
+  $('meter').setAttribute('aria-valuenow', String(overall.percent));
+  const parts = [`${overall.done} of ${overall.total} batches done`, `${overall.online}/${overall.lanes} lanes online`];
+  const eta = when(overall.eta, 'Est. ');
+  $('overall-meta').innerHTML = parts.map(esc).join(' · ') + (eta ? ` · ${etaTag(overall.eta)}` : '');
+  $('pills').innerHTML = lanes.map(lane => `<li class="pill${lane.online ? '' : ' off'}"><span class="dot" aria-hidden="true"></span>${esc(lane.label)}` +
+    `<span class="state">${lane.online ? esc(`${lane.percent}%`) : 'Offline'}</span></li>`).join('');
+  const waiting = data.needsOwner.filter(ask => !ask.reply).length;
+  $('count-inbox').textContent = String(waiting);
+  $('count-inbox').classList.toggle('hot', waiting > 0);
+  $('count-overview').textContent = String(data.active.length);
+  $('count-shipped').textContent = String(data.shipped.length + data.digests.length);
+}
+
+function renderInbox() {
+  const asks = data.needsOwner;
+  if (!asks.length) return '<p class="empty">Nothing is waiting on you.</p>';
+  return `<div class="grid two">${asks.map(ask => {
+    const key = keyOf(ask);
+    const receipt = receipts.get(key);
+    const busy = receipt?.kind === 'busy';
+    const answered = ask.reply && !receipt
+      ? { kind: 'ok', text: `Answered${ask.reply.option ? `: ${ask.reply.option}` : ''} · ${ask.reply.delivered ? 'delivered' : 'saved for the coordinator'}` } : null;
+    const shown = receipt ?? answered;
+    const buttons = ask.options.length
+      ? ask.options.map(option => `<button type="button" class="choice${option.recommended ? ' primary' : ''}" data-key="${esc(key)}" data-option="${esc(option.id)}"${busy ? ' disabled' : ''}>${esc(option.label)}</button>`).join('')
+      : `<button type="button" class="choice primary" data-key="${esc(key)}" data-option=""${busy ? ' disabled' : ''}>Send comment</button>`;
+    const laneHref = safeHref(ask.laneUrl);
+    const sourceHref = safeHref(ask.link);
+    return `<article class="card ask" data-key="${esc(key)}">
+      <div class="card-head"><span class="badge">${esc(ask.laneLabel)}</span>
+        ${laneHref ? `<a class="end" href="${esc(laneHref)}" target="_blank" rel="noopener noreferrer">Open board</a>` : ''}</div>
+      <h3>${esc(ask.title)}</h3>
+      ${ask.summary ? `<p class="muted">${esc(ask.summary)}</p>` : ''}
+      ${ask.facts.length ? `<ul class="facts">${ask.facts.map(fact => `<li>${esc(fact)}</li>`).join('')}</ul>` : ''}
+      ${sourceHref ? `<a href="${esc(sourceHref)}" target="_blank" rel="noopener noreferrer">View source</a>` : ''}
+      <div class="choices">${buttons}</div>
+      <label class="comment">Comment (optional)<textarea rows="2" maxlength="4000" data-key="${esc(key)}">${esc(drafts.get(key) ?? '')}</textarea></label>
+      <p class="receipt ${esc(shown?.kind ?? '')}" role="status">${esc(shown?.text ?? '')}</p>
+    </article>`;
+  }).join('')}</div>`;
+}
+
+function itemRow(item) {
+  const meta = [
+    `<span class="status ${esc(item.status)}">${esc(item.status)}</span>`,
+    item.progress == null ? '' : `<span>${esc(`${item.progress}%`)}</span>`,
+    etaTag(item.eta),
+    `<span>${esc(item.kind === 'job' ? 'Worker' : 'Batch')}</span>`,
+  ].filter(Boolean).join('');
+  return `<li class="item"><div class="item-top"><span class="item-title">${esc(item.title)}</span></div>
+    <div class="meta">${meta}</div>${item.detail ? `<p class="muted">${esc(item.detail)}</p>` : ''}</li>`;
+}
+
+function renderOverview() {
+  return `<div class="grid three">${data.lanes.map(lane => {
+    const href = safeHref(lane.url);
+    const link = href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open board</a>` : '';
+    if (!lane.online) {
+      return `<article class="card lane offline"><div class="lane-top"><h3>${esc(lane.label)}</h3><span class="status offline">Offline</span></div>
+        <p class="muted">${esc(lane.error || 'Unreachable')}. The other lanes still update.</p>${link}</article>`;
+    }
+    const items = data.active.filter(item => item.laneId === lane.id);
+    return `<article class="card lane"><div class="lane-top"><h3>${esc(lane.label)}</h3><span class="lane-pct">${esc(`${lane.percent}%`)}</span></div>
+      <div class="meter" aria-hidden="true"><span style="width:${Number(lane.percent) || 0}%"></span></div>
+      <div class="meta"><span class="status online">Online</span><span>${esc(`${lane.done}/${lane.total} batches done`)}</span>${etaTag(lane.eta)}</div>
+      ${lane.headline ? `<p class="muted">${esc(lane.headline)}</p>` : ''}
+      ${items.length ? `<ul class="items">${items.map(itemRow).join('')}</ul>` : '<p class="muted">No active work.</p>'}
+      ${link}</article>`;
+  }).join('')}</div>`;
+}
+
+function renderShipped() {
+  const digests = data.digests.length ? `<div><h2 class="section-title">Digests</h2><div class="grid">${data.digests.map(digest => {
+    const href = safeHref(digest.url);
+    const open = openDigest === digest.name;
+    return `<article class="card"><div class="digest-row"><span class="item-title">${esc(digest.title)}</span>
+      <button type="button" class="link-btn" data-digest="${esc(digest.name)}" aria-expanded="${open}">${open ? 'Close' : 'View'}</button>
+      ${href ? `<a class="link-btn" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open</a>` : ''}</div>
+      <div class="meta">${timeTag(digest.modifiedAt)}</div>
+      ${open && href ? `<iframe class="viewer" src="${esc(href)}" title="${esc(digest.title)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"></iframe>` : ''}
+    </article>`;
+  }).join('')}</div></div>` : '';
+  const feed = data.shipped.length ? `<div><h2 class="section-title">Recently shipped</h2><div class="grid two">${data.shipped.map(item => `
+    <article class="card"><div class="card-head"><span class="badge">${esc(item.laneLabel)}</span><span class="end meta">${timeTag(item.at)}</span></div>
+      <h3>${esc(item.title)}</h3>${item.summary ? `<p class="muted">${esc(item.summary)}</p>` : ''}</article>`).join('')}</div></div>` : '';
+  return digests || feed ? `<div class="stack">${digests}${feed}</div>` : '<p class="empty">Nothing has shipped yet.</p>';
+}
+
+function render() {
+  if (!data) return;
+  renderHeader();
+  $('panel-inbox').innerHTML = renderInbox();
+  $('panel-overview').innerHTML = renderOverview();
+  $('panel-shipped').innerHTML = renderShipped();
+  if (!tab) selectTab(data.needsOwner.some(ask => !ask.reply) ? 'inbox' : 'overview');
+  document.body.dataset.ready = 'true';
+}
+
+function editing() {
+  const active = document.activeElement;
+  return active?.tagName === 'TEXTAREA' && (active.value || drafts.get(active.dataset.key));
+}
+
+async function load({ force = false } = {}) {
+  if (loading) return;
+  loading = true;
+  $('refresh').disabled = true;
+  try {
+    const response = await fetch('/api/overview', { cache: 'no-store' });
+    if (!response.ok) throw Error(`HTTP ${response.status}`);
+    data = await response.json();
+    $('notice').innerHTML = '';
+    if (force || !editing()) render();
+  } catch (error) {
+    $('notice').innerHTML = `<p class="notice" role="alert">${esc(`Could not refresh the board (${error.message}).`)}</p>`;
+  } finally {
+    loading = false;
+    $('refresh').disabled = false;
+  }
+}
+
+const dollars = value => {
+  const digits = value >= 1000 ? 0 : 2;
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+};
+const tokens = value => value >= 1e6 ? `${(value / 1e6).toFixed(1)}M` : value >= 1e3 ? `${Math.round(value / 1e3)}K` : String(value);
+const sourceLabel = name => ({ claude: 'Claude', codex: 'Codex' })[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
+
+// Spend loads on its own, so a slow ledger never holds up the board.
+function renderSpend(spend) {
+  const ok = spend?.status === 'ok' && Number.isFinite(spend.totalUsd);
+  $('spend').classList.toggle('quiet', !ok);
+  $('spend').dataset.status = ok ? 'ok' : spend?.status === 'loading' ? 'loading' : 'unavailable';
+  if (!ok) {
+    $('spend-label').textContent = '7-day spend';
+    $('spend-total').textContent = spend?.status === 'loading' ? 'Counting…' : 'Not available';
+    $('spend-split').textContent = spend?.status === 'loading' ? 'Adding up the last 7 days of sessions.' : 'The spend ledger did not answer. The rest of the board is unaffected.';
+    $('spend-note').textContent = '';
+    return;
+  }
+  $('spend-label').textContent = `${spend.windowDays}-day spend`;
+  $('spend-total').textContent = spend.totalUsd > 0 || !spend.unpricedTokens ? dollars(spend.totalUsd) : 'Unpriced';
+  // A source with only unpriced tokens says so instead of showing $0.
+  $('spend-split').textContent = Object.entries(spend.bySource ?? {}).map(([name, source]) =>
+    `${sourceLabel(name)} ${source.usd > 0 || !source.unpricedTokens ? dollars(source.usd) : 'unpriced'}`).join(' · ') || 'API-equivalent, all models';
+  const note = [spend.unpricedTokens > 0 ? `+ ${tokens(spend.unpricedTokens)} unpriced tokens` : '', 'API-equivalent', when(spend.updatedAt, 'updated ')];
+  $('spend-note').textContent = note.filter(Boolean).join(' · ');
+}
+
+let spendTimer = null;
+async function loadSpend() {
+  clearTimeout(spendTimer);
+  try {
+    const response = await fetch('/api/spend', { cache: 'no-store' });
+    renderSpend(response.ok ? await response.json() : null);
+  } catch { renderSpend(null); }
+  if ($('spend').dataset.status === 'loading') spendTimer = setTimeout(loadSpend, 3000);
+}
+
+$('refresh').addEventListener('click', () => { load({ force: true }); loadSpend(); });
+document.querySelector('main').addEventListener('input', event => {
+  if (event.target.matches('textarea[data-key]')) drafts.set(event.target.dataset.key, event.target.value);
+});
+document.querySelector('main').addEventListener('click', async event => {
+  const digest = event.target.closest('[data-digest]');
+  if (digest) {
+    openDigest = openDigest === digest.dataset.digest ? null : digest.dataset.digest;
+    $('panel-shipped').innerHTML = renderShipped();
+    return;
+  }
+  const button = event.target.closest('.choice');
+  if (!button || button.disabled) return;
+  const key = button.dataset.key;
+  const ask = data.needsOwner.find(entry => keyOf(entry) === key);
+  if (!ask) return;
+  const comment = (drafts.get(key) ?? '').trim();
+  if (!button.dataset.option && !comment) {
+    receipts.set(key, { kind: 'err', text: 'Write a comment first.' });
+    return render();
+  }
+  receipts.set(key, { kind: 'busy', text: 'Sending…' });
+  render();
+  try {
+    const response = await fetch('/api/decision', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ laneId: ask.laneId, askId: ask.id, option: button.dataset.option, comment }),
+    });
+    const receipt = await response.json().catch(() => ({}));
+    if (!response.ok || !receipt.ok) throw Error(receipt.error || `HTTP ${response.status}`);
+    const label = ask.options.find(option => option.id === button.dataset.option)?.label;
+    receipts.set(key, { kind: 'ok', text: `${label ? `Sent: ${label}` : 'Comment sent'} · ${receipt.delivered ? `delivered to ${ask.laneLabel}` : 'saved for the coordinator'}` });
+    drafts.delete(key);
+  } catch (error) {
+    receipts.set(key, { kind: 'err', text: `Not sent: ${error.message}` });
+  }
+  render();
+});
+
+setInterval(() => { if (document.visibilityState === 'visible') load(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
+setInterval(() => { if (document.visibilityState === 'visible') loadSpend(); }, 120000);
+load({ force: true });
+loadSpend();
+</script>
+</body>
+</html>

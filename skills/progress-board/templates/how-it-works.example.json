@@ -1,0 +1,195 @@
+{
+  "stages": [
+    {
+      "title": "Plan",
+      "tag": "Design",
+      "icon": "blueprint",
+      "purpose": "Agree on the download flow and who can use it.",
+      "owner": "Designer and release owner",
+      "blocker": "The release owner approves the access rules.",
+      "examples": [
+        {
+          "title": "Exports drawing",
+          "detail": "Admins only; members see a refusal.",
+          "jump": {"tab": "blueprint", "bp": "workspace-exports"}
+        }
+      ],
+      "tools": "The drawing, approved by the release owner"
+    },
+    {
+      "title": "Verify",
+      "tag": "Integration",
+      "icon": "checklist",
+      "purpose": "Check both access outcomes through the download route.",
+      "owner": "Builder and independent reviewer",
+      "blocker": "Both trace rows must pass on the reviewed commit.",
+      "examples": [
+        {
+          "title": "PR #48",
+          "detail": "Both trace rows passed on the reviewed head in 4.8 seconds.",
+          "url": "https://github.com/acme-example/platform/pull/48"
+        },
+        {
+          "title": "Exports slice plan",
+          "detail": "E1-E3 with their verified skills and proof.",
+          "jump": {"tab": "runs", "sub": "slices", "batch": "42"}
+        }
+      ],
+      "tools": "npm run test:exports, an independent reviewer, the release check"
+    }
+  ],
+  "batches": [
+    {
+      "issue": 42,
+      "label": "#42",
+      "title": "Workspace exports",
+      "status": "Proven",
+      "source": "docs/workspace-exports/trace.md",
+      "rows": [
+        {
+          "id": "R01",
+          "title": "Workspace admin downloads a scoped CSV",
+          "line": 12,
+          "summary": "The CSV contains all and only the selected workspace's report rows."
+        },
+        {"id": "R02", "title": "Workspace member is refused", "line": 29, "summary": "The download is refused and no export is scheduled."}
+      ]
+    }
+  ],
+  "demo": {
+    "batch": "42",
+    "row": "R02",
+    "backwards": [["Visible result", "A member receives a clear access message."], ["Saved data", "The export queue remains empty."]],
+    "steps": [
+      {
+        "icon": "lock",
+        "title": "Use a member account",
+        "detail": "Sign in as a workspace member and request the export.",
+        "output": "The request is refused."
+      },
+      {
+        "icon": "database",
+        "title": "Check the queue",
+        "detail": "Look for an export job for that request.",
+        "output": "No job was created."
+      }
+    ],
+    "real": "The integration run exercises the download route and the test database.",
+    "mock": "A mocked queue can miss a job that is written before the access check."
+  },
+  "layers": [
+    {
+      "title": "Route and queue integration",
+      "stats": "2 trace rows",
+      "timing": "4.8 seconds",
+      "intro": "Check the response and queue record together.",
+      "command": "npm run test:exports",
+      "implementation": "node --test test/exports.test.mjs",
+      "flow": [
+        ["Admin request", "Create a scoped export."],
+        ["Member request", "Refuse access."],
+        ["Queue inspection", "Find only the admin's export job."]
+      ],
+      "passes": "The CSV has the expected rows and only the admin request creates a job.",
+      "fails": "The run reports mismatched rows or an unexpected queue write.",
+      "suites": [["test/exports.test.mjs", "Covers both download access outcomes."]],
+      "runs": [["PR #48", "2 / 2", "4.8 seconds", "https://github.com/acme-example/platform/pull/48"]]
+    }
+  ],
+  "risks": [
+    "Access control"
+  ],
+  "findings": [
+    {
+      "batch": "42",
+      "id": "F1",
+      "risk": "Access control",
+      "title": "A refused download still started an export",
+      "before": "A member who was refused the download could still set an export running in the background.",
+      "caught": "The reviewer looked at the export queue after a refused request.",
+      "after": "The caller's role is checked before anything is queued.",
+      "proof": "A test confirms the refusal and an empty queue together."
+    }
+  ],
+  "extraChecks": [
+    {
+      "title": "Workspace scope",
+      "detail": "Trace row R01 includes data from two workspaces and checks that only the selected one appears in the CSV."
+    }
+  ],
+  "phaseDefinitions": [
+    {"id": "plan", "gate": "Plan", "label": "Plan", "purpose": "Agree on the download and access rules."},
+    {"id": "build", "gate": "Build", "label": "Build", "purpose": "Build the feature and run the checks that cover its intended use."},
+    {"id": "review", "gate": "Gate 3", "label": "Review (G3)", "purpose": "Verify the CSV and access controls."},
+    {"id": "pr", "gate": "PR", "label": "Pull request", "purpose": "Approve the reviewed change for the pilot."},
+    {"id": "live", "gate": "Merged", "label": "Merged", "purpose": "Land the approved change and confirm it is ready for rollout."}
+  ],
+  "batchStories": {
+    "42": {
+      "summary": "Workspace admins can export reports to CSV.",
+      "before": "Admins copied results from the reporting screen.",
+      "after": "Admins download a report containing their workspace's data.",
+      "blueprint": "workspace-exports",
+      "traceIssue": 42,
+      "traceMetric": "Exports trace",
+      "traceNote": "The rows cover successful downloads and the refusal for members.",
+      "reviewMetric": "Exports review"
+    },
+    "57": {
+      "summary": "Workspace admins can get their reports on a schedule.",
+      "before": "Admins open the platform each time they need a report.",
+      "after": "Reports arrive at the time an admin chooses for their workspace.",
+      "blueprint": "workspace-exports",
+      "traceMetric": "Delivery trace",
+      "traceNote": "The checks cover saving a schedule, delivery and timezone changes."
+    }
+  },
+  "glossary": [
+    {
+      "category": "How work moves",
+      "entries": [
+        {
+          "term": "Slice",
+          "definition": "One piece of a larger build with its own tasks, files and proof, such as the member refusal for exports.",
+          "aliases": ["slices"]
+        },
+        {
+          "term": "Gate",
+          "definition": "A checkpoint the work must pass before the next phase starts: the drawing, the expected results, then the final review.",
+          "aliases": ["Gate 1", "Gate 2", "Gate 3"]
+        },
+        {"term": "Pilot", "definition": "A release limited to a small group before wider rollout.", "aliases": ["limited rollout"]},
+        {
+          "term": "File lease",
+          "definition": "A note that one coordinator is changing a set of files, so two people never edit the same place at once.",
+          "aliases": ["lease"]
+        }
+      ]
+    },
+    {
+      "category": "Testing",
+      "entries": [
+        {
+          "term": "Trace row",
+          "definition": "A recorded example with starting conditions and an expected outcome.",
+          "aliases": ["scenario", "integration trace"]
+        },
+        {
+          "term": "Negative control",
+          "definition": "A deliberately broken input that a check must reject, proving the check can fail.",
+          "aliases": ["trap check"]
+        },
+        {
+          "term": "Weighed note",
+          "definition": "A review finding judged by path, likelihood and cost and kept as a written note instead of a fix.",
+          "aliases": ["note"]
+        },
+        {
+          "term": "Live release check",
+          "definition": "Reading the release address after a merge to confirm the production version matches what was reviewed.",
+          "aliases": ["release check"]
+        }
+      ]
+    }
+  ]
+}

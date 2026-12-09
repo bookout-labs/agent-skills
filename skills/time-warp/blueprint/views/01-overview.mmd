@@ -1,0 +1,47 @@
+%%{init: {"layout": "elk", "flowchart": {"htmlLabels": false}}}%%
+flowchart TD
+	start(["Owner shares a large goal"])
+	g1Stage["Gate 1: Draw the whole design"]
+	g1Stop{{"Hard Stop 1: Owner approves drawing"}}
+	lanes(["Parallel builders work separate lanes"])
+	trace(["Trace writer derives expectations backward"])
+	integrate["Combine all lanes into one build"]
+	g2Stop{{"Hard Stop 2: Trace checked and settled"}}
+	synth["Run synthetic scenario once with stand-ins"]
+	review(["Cross-family reviewer audits whole build"])
+	weigh{{"Weigh every finding: fix or note"}}
+	fix(["Single fix round under strict scope lock"])
+	rerun["Unaided rerun proves every step passes"]
+	g3Stop{{"Hard Stop 3: Owner authorizes exact commit"}}
+	ship(["One clean PR merges and goes live"])
+	board["Live Progress Board mirrors every step"]
+
+	start --> g1Stage
+	g1Stage --> g1Stop
+	g1Stop -.->|"Change requested"| g1Stage
+	g1Stop -->|"Approved"| lanes
+	g1Stop -->|"Approved"| trace
+	lanes --> integrate
+	trace --> g2Stop
+	integrate --> g2Stop
+	g2Stop -->|"Trace settled"| synth
+	synth --> review
+	review --> weigh
+	weigh -->|"Real fixes found"| fix
+	weigh -->|"Only notes left"| rerun
+	fix --> rerun
+	rerun --> g3Stop
+	g3Stop -.->|"Question or change"| fix
+	g3Stop -->|"Authorized"| ship
+	g1Stage -.->|"Mount blueprint"| board
+
+	class start,ship terminal
+	class g1Stage,integrate,synth,rerun,board stage
+	class lanes,trace,review,fix worker
+	class g1Stop,g2Stop,weigh,g3Stop gate
+
+	classDef stage fill:#dcebf8,stroke:#315675,color:#172939
+	classDef step fill:#edf3f8,stroke:#597187,color:#172939
+	classDef worker fill:#d7f0e8,stroke:#357369,color:#172939
+	classDef gate fill:#fff0c9,stroke:#89641f,color:#172939
+	classDef terminal fill:#f0f0f0,stroke:#666666,color:#172939

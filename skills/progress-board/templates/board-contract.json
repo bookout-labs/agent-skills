@@ -1,0 +1,788 @@
+{
+  "version": 1,
+  "runtime": {
+    "version": "2026.12.09.1",
+    "files": ["server.mjs", "board-service.mjs", "index.html", "board.css", "board.js", "board-model.mjs", "board-update.mjs", "board-contract.json", "verify-board.mjs"],
+    "data": ["config.json", "state.json", "how-it-works.json", "owner-replies.json", "blueprints"]
+  },
+  "nodes": [
+    {
+      "id": "config",
+      "kind": "store",
+      "label": "Board settings",
+      "path": "config.json",
+      "fields": [
+        {"path": "projectName", "type": "text", "required": true},
+        {"path": "title", "type": "text"},
+        {"path": "port", "type": "port"},
+        {"path": "mode", "type": "board-mode"},
+        {"path": "storagePrefix", "type": "text"},
+        {"path": "githubOwner", "type": "text"},
+        {"path": "githubRepo", "type": "text"},
+        {"path": "allowedGithubOwners", "type": "array"},
+        {"path": "ciTargetSeconds", "type": "positive"},
+        {"path": "ciCapSeconds", "type": "positive"},
+        {"path": "publishedDocsUrl", "type": "text"},
+        {"path": "coordinatorThreadFile", "type": "text"},
+        {"path": "timelineLanes", "type": "array"},
+        {"path": "blueprints", "type": "array"},
+        {"path": "blueprints.*.slug", "type": "slug", "required": true},
+        {"path": "blueprints.*.label", "type": "text"},
+        {"path": "blueprints.*.dir", "type": "text", "required": true},
+        {"path": "blueprints.*.publishedDocsUrl", "type": "text"},
+        {"path": "dag", "type": "object"},
+        {"path": "dag.nodes", "type": "array", "required": true},
+        {"path": "dag.nodes.*.id", "type": "key", "required": true},
+        {"path": "dag.nodes.*.batch", "type": "key"},
+        {"path": "dag.nodes.*.label", "type": "text", "required": true},
+        {"path": "dag.nodes.*.short", "type": "text"},
+        {"path": "dag.nodes.*.wide", "type": "point", "required": true},
+        {"path": "dag.nodes.*.narrow", "type": "point", "required": true},
+        {"path": "dag.nodes.*.progress", "type": "percent"},
+        {"path": "dag.nodes.*.status", "type": "status"},
+        {"path": "dag.edges", "type": "array", "required": true},
+        {"path": "liveSync", "type": "object"},
+        {"path": "liveSync.releaseUrl", "type": "text"},
+        {"path": "liveSync.fileLeasesPath", "type": "text"},
+        {"path": "liveSync.github", "type": "boolean"},
+        {"path": "liveSync.cacheSeconds", "type": "positive"},
+        {"path": "liveSync.t3", "type": "object"},
+        {"path": "liveSync.t3.enabled", "type": "boolean"},
+        {"path": "liveSync.t3.projectId", "type": "text"},
+        {"path": "liveSync.t3.cli", "type": "text"}
+      ]
+    },
+    {
+      "id": "state",
+      "kind": "store",
+      "label": "Live project records",
+      "path": "state.json",
+      "fields": [
+        {"path": "ui_version", "type": "count"},
+        {"path": "models", "type": "object", "required": true},
+        {"path": "models.*.version", "type": "text", "required": true},
+        {"path": "models.*.effort", "type": "text", "required": true},
+        {"path": "snapshot_note", "type": "text"},
+        {"path": "brief", "type": "object"},
+        {"path": "brief.updated_at", "type": "timestamp", "required": true},
+        {"path": "brief.headline", "type": "text", "required": true},
+        {"path": "brief.live", "type": "array", "required": true},
+        {"path": "brief.in_flight", "type": "array", "required": true},
+        {"path": "brief.on_you", "type": "array", "required": true},
+        {"path": "needs_owner", "type": "array"},
+        {"path": "needs_owner.*.id", "type": "text", "required": true},
+        {"path": "needs_owner.*.title", "type": "text", "required": true},
+        {"path": "needs_owner.*.summary", "type": "text", "required": true},
+        {"path": "batches", "type": "nonempty-array", "required": true},
+        {"path": "batches.*.name", "type": "text", "required": true},
+        {"path": "batches.*.id", "type": "key"},
+        {"path": "batches.*.issue", "type": "key"},
+        {"path": "batches.*.pr", "type": "key"},
+        {"path": "batches.*.pr_url", "type": "text"},
+        {"path": "batches.*.head", "type": "text"},
+        {"path": "batches.*.progress", "type": "percent", "required": true},
+        {"path": "batches.*.status", "type": "status"},
+        {"path": "batches.*.eta", "type": "eta"},
+        {"path": "batches.*.gates", "type": "object", "required": true},
+        {"path": "batches.*.gates.*", "type": "status"},
+        {"path": "batches.*.explain", "type": "explain", "required": true},
+        {"path": "batches.*.sections", "type": "array"},
+        {"path": "batches.*.sections.*.name", "type": "text", "required": true},
+        {"path": "batches.*.sections.*.explain", "type": "explain", "required": true},
+        {"path": "batches.*.sections.*.tasks", "type": "array", "required": true},
+        {"path": "batches.*.sections.*.tasks.*.label", "type": "text", "required": true},
+        {"path": "batches.*.sections.*.tasks.*.progress", "type": "percent", "required": true},
+        {"path": "batches.*.sections.*.tasks.*.status", "type": "status", "required": true},
+        {"path": "batches.*.sections.*.tasks.*.explain", "type": "explain", "required": true},
+        {"path": "ci", "type": "array"},
+        {"path": "ci.*.label", "type": "text", "required": true},
+        {"path": "ci.*.seconds", "type": "positive", "required": true},
+        {"path": "ci.*.batch", "type": "key"},
+        {"path": "quality", "type": "array"},
+        {"path": "quality.*.label", "type": "text", "required": true},
+        {"path": "quality.*.done", "type": "count", "required": true},
+        {"path": "quality.*.total", "type": "count", "required": true},
+        {"path": "fleet", "type": "array"},
+        {"path": "fleet.*.threadId", "type": "text"},
+        {"path": "fleet.*.pr", "type": "key"},
+        {"path": "fleet.*.pr_url", "type": "text"},
+        {"path": "fleet.*.lane", "type": "text", "required": true},
+        {"path": "fleet.*.explain", "type": "explain", "required": true},
+        {"path": "milestones", "type": "array"},
+        {"path": "rollout", "type": "array"},
+        {"path": "rollout.*.label", "type": "text", "required": true},
+        {"path": "rollout.*.status", "type": "status", "required": true},
+        {"path": "rollout.*.explain", "type": "explain", "required": true},
+        {"path": "dag_explain", "type": "object"},
+        {"path": "dag_explain.*", "type": "explain"},
+        {"path": "trace_results", "type": "object"},
+        {"path": "trace_results.*", "type": "object"},
+        {"path": "trace_results.*.*.status", "type": "trace-status", "required": true},
+        {"path": "trace_results.*.*.note", "type": "text"},
+        {"path": "brief.live.*.title", "type": "text", "required": true},
+        {"path": "brief.in_flight.*.title", "type": "text", "required": true},
+        {"path": "brief.in_flight.*.eta", "type": "eta"},
+        {"path": "brief.on_you.*.title", "type": "text", "required": true},
+        {"path": "batches.*.seconds", "type": "positive"},
+        {"path": "batches.*.tests", "type": "text"},
+        {"path": "batches.*.phase_notes", "type": "object"},
+        {"path": "batches.*.review_counts", "type": "object"},
+        {"path": "batches.*.sections.*.tasks.*.owner", "type": "text"},
+        {"path": "batches.*.sections.*.tasks.*.model", "type": "text"},
+        {"path": "fleet.*.owner", "type": "text"},
+        {"path": "fleet.*.model", "type": "text"},
+        {"path": "fleet.*.status", "type": "status"},
+        {"path": "fleet.*.eta", "type": "eta"},
+        {"path": "rollout.*.progress", "type": "percent"},
+        {"path": "milestones.*.at", "type": "timestamp", "required": true},
+        {"path": "quality.*.resolved", "type": "count"},
+        {"path": "quality.*.detail", "type": "text"},
+        {"path": "batches.*.slices", "type": "array"},
+        {"path": "batches.*.slices.*.id", "type": "text", "required": true},
+        {"path": "batches.*.slices.*.name", "type": "text", "required": true},
+        {"path": "batches.*.slices.*.status", "type": "status", "required": true},
+        {"path": "batches.*.slices.*.progress", "type": "percent"},
+        {"path": "batches.*.slices.*.summary", "type": "text"},
+        {"path": "batches.*.slices.*.owner", "type": "text"},
+        {"path": "batches.*.slices.*.tasks", "type": "array"},
+        {"path": "batches.*.slices.*.tasks.*.label", "type": "text", "required": true},
+        {"path": "batches.*.slices.*.tasks.*.status", "type": "status", "required": true},
+        {"path": "batches.*.slices.*.skills", "type": "array"},
+        {"path": "batches.*.slices.*.skills.*.name", "type": "text", "required": true},
+        {"path": "batches.*.slices.*.skills.*.status", "type": "status", "required": true},
+        {"path": "batches.*.slices.*.skills.*.evidence", "type": "text"},
+        {"path": "batches.*.slices.*.files", "type": "array"},
+        {"path": "batches.*.slices.*.output", "type": "object"},
+        {"path": "batches.*.slices.*.output.summary", "type": "text", "required": true},
+        {"path": "batches.*.slices.*.output.command", "type": "text"},
+        {"path": "batches.*.slices.*.output.url", "type": "text"}
+      ],
+      "conditional": {
+        "brief": "Required unless validate is called with --allow-derived-brief.",
+        "dag_explain": "Each standalone dependency node must have a complete explanation.",
+        "models": "Each task and fleet row names a registered model via owner or model.",
+        "ci": "Record a timing when test runs complete."
+      }
+    },
+    {
+      "id": "guide",
+      "kind": "store",
+      "label": "Stories and evidence",
+      "path": "how-it-works.json",
+      "fields": [
+        {"path": "phaseDefinitions", "type": "nonempty-array", "required": true},
+        {"path": "phaseDefinitions.*.id", "type": "text", "required": true},
+        {"path": "phaseDefinitions.*.gate", "type": "text", "required": true},
+        {"path": "phaseDefinitions.*.label", "type": "text", "required": true},
+        {"path": "phaseDefinitions.*.purpose", "type": "text", "required": true},
+        {"path": "batchStories", "type": "object", "required": true},
+        {"path": "batchStories.*.summary", "type": "text", "required": true},
+        {"path": "batchStories.*.before", "type": "text", "required": true},
+        {"path": "batchStories.*.after", "type": "text", "required": true},
+        {"path": "batchStories.*.blueprint", "type": "slug"},
+        {"path": "batchStories.*.reviewMetric", "type": "text"},
+        {"path": "batchStories.*.traceMetric", "type": "text"},
+        {"path": "batchStories.*.traceIssue", "type": "key"},
+        {"path": "findings", "type": "array"},
+        {"path": "findings.*.batch", "type": "key", "required": true},
+        {"path": "findings.*.title", "type": "text", "required": true},
+        {"path": "findings.*.before", "type": "text", "required": true},
+        {"path": "findings.*.caught", "type": "text", "required": true},
+        {"path": "findings.*.after", "type": "text", "required": true},
+        {"path": "findings.*.proof", "type": "text", "required": true},
+        {"path": "stages", "type": "array"},
+        {"path": "layers", "type": "array"},
+        {"path": "glossary", "type": "array"},
+        {"path": "batches", "type": "array"},
+        {"path": "batches.*.rows", "type": "nonempty-array", "required": true},
+        {"path": "batches.*.rows.*.id", "type": "text", "required": true},
+        {"path": "batches.*.rows.*.title", "type": "text", "required": true},
+        {"path": "batches.*.rows.*.line", "type": "positive", "required": true},
+        {"path": "batches.*.rows.*.summary", "type": "text", "required": true},
+        {"path": "demo", "type": "object"},
+        {"path": "demo.batch", "type": "key", "required": true},
+        {"path": "demo.row", "type": "text", "required": true},
+        {"path": "demo.backwards", "type": "nonempty-array", "required": true},
+        {"path": "demo.steps", "type": "nonempty-array", "required": true},
+        {"path": "batches.*.id", "type": "key"},
+        {"path": "batches.*.issue", "type": "key"},
+        {"path": "batches.*.label", "type": "text", "required": true},
+        {"path": "batches.*.title", "type": "text", "required": true},
+        {"path": "batches.*.status", "type": "text", "required": true},
+        {"path": "batches.*.source", "type": "text", "required": true},
+        {"path": "demo.steps.*.title", "type": "text", "required": true},
+        {"path": "demo.steps.*.detail", "type": "text", "required": true},
+        {"path": "demo.steps.*.output", "type": "text", "required": true},
+        {"path": "glossary.*.category", "type": "text", "required": true},
+        {"path": "glossary.*.entries", "type": "nonempty-array", "required": true},
+        {"path": "glossary.*.entries.*.term", "type": "text", "required": true},
+        {"path": "glossary.*.entries.*.definition", "type": "text", "required": true}
+      ],
+      "conditional": {
+        "batchStories": "One story per canonical batch key.",
+        "batches/demo": "Record expected trace rows and a walkthrough for Time-Warp projects."
+      }
+    },
+    {
+      "id": "replies",
+      "kind": "store",
+      "label": "Local owner replies",
+      "path": "owner-replies.json",
+      "fields": [
+        {"path": "*.saved_at", "type": "timestamp", "required": true},
+        {"path": "*.delivered", "type": "boolean", "required": true},
+        {"path": "*.delivered_at", "type": "timestamp"},
+        {"path": "*.delivery_error", "type": "text"},
+        {"path": "*.id", "type": "text"},
+        {"path": "*.title", "type": "text"},
+        {"path": "*.option", "type": "string"},
+        {"path": "*.answer", "type": "string"}
+      ],
+      "optional": true,
+      "rootType": "array",
+      "conditional": {
+        "owner reply": "Requires id, title, and an option or answer."
+      }
+    },
+    {
+      "id": "blueprint",
+      "kind": "store",
+      "label": "Approved drawings",
+      "path": "blueprints/<slug>/index.html",
+      "fields": [],
+      "optional": true,
+      "conditional": {"mount": "Requires a regular HTML index in the configured mount, same-origin theme bridge and three summary cards per diagram."}
+    },
+    {
+      "id": "contract",
+      "kind": "contract",
+      "label": "Board contract",
+      "path": "board-contract.json"
+    },
+    {
+      "id": "scaffolder",
+      "kind": "tool",
+      "label": "Board setup",
+      "path": "init-board.mjs"
+    },
+    {
+      "id": "updater",
+      "kind": "tool",
+      "label": "Board updater",
+      "path": "board-update.mjs"
+    },
+    {
+      "id": "model",
+      "kind": "module",
+      "label": "Shared calculations",
+      "path": "board-model.mjs"
+    },
+    {
+      "id": "server",
+      "kind": "service",
+      "label": "Local board server",
+      "path": "server.mjs",
+      "routes": {
+        "GET /": ["Board shell"],
+        "GET /api/state": ["State and public configuration"],
+        "GET /api/events": ["state", "guide", "reload", "live?"],
+        "GET /board-contract.json": ["Read-only canonical graph"],
+        "GET /how-it-works.json": ["Guide"],
+        "GET /board-model.mjs": ["Shared pure model"],
+        "GET /blueprints/<slug>/*": ["Files inside the explicitly configured real mount"],
+        "POST /api/owner-reply": ["ok", "saved", "delivered", "deliveryError?"],
+        "GET /api/live-sync": ["enabled", "checkedAt?", "release?", "pulls?", "leases?", "threads?"],
+        "POST /api/open-url": ["204 after opening on the server host; browsers open links natively"]
+      },
+      "liveSync": {
+        "polling": "GitHub, T3 and production release results are cached for 60 seconds by default. SSE also publishes lease file changes. Remote source failures preserve the last successful result with stale: true. An unavailable source with no result returns ok: false.",
+        "threads": "Read explicit Fleet thread IDs and discover active direct subagents under the coordinator marker in the configured or inferred T3 project. Discovery fills the first ten slots after explicitly tracked workers. Publish threadId, title, status, model, updatedAt, lastUpdate and discovered when applicable. Assistant prose is filtered and capped at 140 characters.",
+        "pulls": "Read the latest 25 pull requests across all states from the configured repository. Publish check totals, review decision, draft flag, and same-repository closing issue numbers.",
+        "overlay": "Read-only view from the saved state plus live facts. Match explicit PR URL or number before same-repository closing issues. Advance the existing PR and merge gates from GitHub, and show deployment only for a matching commit from the release endpoint. Preserve unrelated gates, rollout, findings, owner decisions and authored stories."
+      }
+    },
+    {
+      "id": "board",
+      "kind": "view",
+      "label": "Progress Board",
+      "path": "index.html"
+    },
+    {
+      "id": "verifier",
+      "kind": "tool",
+      "label": "Board verifier",
+      "path": "verify-board.mjs"
+    }
+  ],
+  "edges": [
+    {
+      "id": "review-metric",
+      "from": "guide",
+      "to": "state",
+      "type": "join",
+      "source": "batchStories.*.reviewMetric",
+      "target": "quality.*.label"
+    },
+    {
+      "id": "trace-metric",
+      "from": "guide",
+      "to": "state",
+      "type": "join",
+      "source": "batchStories.*.traceMetric",
+      "target": "quality.*.label"
+    },
+    {
+      "id": "story-blueprint",
+      "from": "guide",
+      "to": "config",
+      "type": "join",
+      "source": "batchStories.*.blueprint",
+      "target": "blueprints.*.slug"
+    },
+    {
+      "id": "blueprint-index",
+      "from": "config",
+      "to": "blueprint",
+      "type": "join",
+      "source": "blueprints.*.dir",
+      "target": "index.html"
+    },
+    {
+      "id": "task-model",
+      "from": "state",
+      "to": "state",
+      "type": "join",
+      "source": "batches.*.sections.*.tasks.*.(owner|model)",
+      "target": "models.[key]"
+    },
+    {
+      "id": "fleet-model",
+      "from": "state",
+      "to": "state",
+      "type": "join",
+      "source": "fleet.*.(owner|model)",
+      "target": "models.[key]"
+    },
+    {
+      "id": "dag-batch",
+      "from": "config",
+      "to": "state",
+      "type": "join",
+      "source": "dag.nodes.*.(batch|id)",
+      "target": "batches.[batchKeyOf]"
+    },
+    {
+      "id": "finding-batch",
+      "from": "guide",
+      "to": "state",
+      "type": "join",
+      "source": "findings.*.batch",
+      "target": "batches.[batchKeyOf|issue]",
+      "normalization": "Remove a leading # from a numeric issue label."
+    },
+    {
+      "id": "story-batch",
+      "from": "guide",
+      "to": "state",
+      "type": "join",
+      "source": "batchStories.[key]",
+      "target": "batches.[batchKeyOf]"
+    },
+    {
+      "id": "ci-batch",
+      "from": "state",
+      "to": "state",
+      "type": "join",
+      "source": "ci.*.batch",
+      "target": "batches.[batchKeyOf]"
+    },
+    {
+      "id": "trace-batch",
+      "from": "state",
+      "to": "state",
+      "type": "join",
+      "source": "trace_results.[key]",
+      "target": "batches.[batchKeyOf]"
+    },
+    {
+      "id": "trace-row",
+      "from": "state",
+      "to": "guide",
+      "type": "join",
+      "source": "trace_results.[batch].[row]",
+      "target": "batches.*.rows.*.id",
+      "note": "Rows belong to the guide batch linked by traceIssue or the canonical batch key."
+    },
+    {
+      "id": "board-theme-sync-blueprint",
+      "from": "board",
+      "to": "blueprint",
+      "type": "theme-sync",
+      "messages": ["foreman-ready", "foreman-live"]
+    },
+    {
+      "id": "scaffolder-reads-contract",
+      "from": "scaffolder",
+      "to": "contract",
+      "type": "reads"
+    },
+    {
+      "id": "scaffolder-runs-updater",
+      "from": "scaffolder",
+      "to": "updater",
+      "type": "runs"
+    },
+    {
+      "id": "scaffolder-writes-config",
+      "from": "scaffolder",
+      "to": "config",
+      "type": "writes"
+    },
+    {
+      "id": "scaffolder-writes-state",
+      "from": "scaffolder",
+      "to": "state",
+      "type": "writes"
+    },
+    {
+      "id": "scaffolder-writes-guide",
+      "from": "scaffolder",
+      "to": "guide",
+      "type": "writes"
+    },
+    {
+      "id": "scaffolder-writes-blueprint",
+      "from": "scaffolder",
+      "to": "blueprint",
+      "type": "writes"
+    },
+    {
+      "id": "updater-reads-contract",
+      "from": "updater",
+      "to": "contract",
+      "type": "reads"
+    },
+    {
+      "id": "updater-uses-model",
+      "from": "updater",
+      "to": "model",
+      "type": "uses"
+    },
+    {
+      "id": "updater-writes-state",
+      "from": "updater",
+      "to": "state",
+      "type": "writes"
+    },
+    {
+      "id": "server-reads-config",
+      "from": "server",
+      "to": "config",
+      "type": "reads"
+    },
+    {
+      "id": "server-serves-state",
+      "from": "server",
+      "to": "state",
+      "type": "serves"
+    },
+    {
+      "id": "server-serves-contract",
+      "from": "server",
+      "to": "contract",
+      "type": "serves"
+    },
+    {
+      "id": "server-serves-guide",
+      "from": "server",
+      "to": "guide",
+      "type": "serves"
+    },
+    {
+      "id": "server-serves-blueprint",
+      "from": "server",
+      "to": "blueprint",
+      "type": "serves"
+    },
+    {
+      "id": "server-writes-replies",
+      "from": "server",
+      "to": "replies",
+      "type": "writes"
+    },
+    {
+      "id": "server-serves-model",
+      "from": "server",
+      "to": "model",
+      "type": "serves"
+    },
+    {
+      "id": "board-requests-server",
+      "from": "board",
+      "to": "server",
+      "type": "requests"
+    },
+    {
+      "id": "board-uses-model",
+      "from": "board",
+      "to": "model",
+      "type": "uses"
+    },
+    {
+      "id": "verifier-reads-contract",
+      "from": "verifier",
+      "to": "contract",
+      "type": "reads"
+    },
+    {
+      "id": "verifier-probes-server",
+      "from": "verifier",
+      "to": "server",
+      "type": "probes"
+    },
+    {
+      "id": "verifier-drives-board",
+      "from": "verifier",
+      "to": "board",
+      "type": "drives"
+    }
+  ],
+  "invariants": [
+    {
+      "id": "strict-data",
+      "layer": "data",
+      "description": "Validate required fields and joins against this graph."
+    },
+    {
+      "id": "review-catches",
+      "layer": "data",
+      "description": "Flag disagreements between counted review catches and written findings."
+    },
+    {
+      "id": "action-delivery",
+      "layer": "data",
+      "description": "Saved confirms local persistence; delivered confirms T3 accepted the relay. When delivery fails, return deliveryError."
+    },
+    {
+      "id": "http-state",
+      "layer": "http",
+      "description": "State publishes batch records and public settings.",
+      "status": 200,
+      "keys": ["batches", "config", "ui_version", "html_mtime", "guide_mtime"]
+    },
+    {
+      "id": "http-events",
+      "layer": "http",
+      "description": "The local event stream sends the current state on connection.",
+      "status": 200,
+      "contentType": "text/event-stream"
+    },
+    {
+      "id": "http-contract",
+      "layer": "http",
+      "description": "The running server returns the board contract.",
+      "status": 200
+    },
+    {
+      "id": "http-guide",
+      "layer": "http",
+      "description": "The running server serves the board guide.",
+      "status": 200
+    },
+    {
+      "id": "http-blueprints",
+      "layer": "http",
+      "description": "Every mounted index returns HTML implementing the same-origin theme bridge.",
+      "status": 200
+    },
+    {
+      "id": "open-url-allowlist",
+      "layer": "http",
+      "description": "Reject URLs outside the configured GitHub allowlist.",
+      "status": 400
+    },
+    {
+      "id": "open-url-origin",
+      "layer": "http",
+      "description": "Reject cross-origin local actions.",
+      "status": 403
+    },
+    {
+      "id": "blueprint-traversal",
+      "layer": "http",
+      "description": "Refuse paths outside the configured mount.",
+      "statuses": [400, 403, 404]
+    },
+    {
+      "id": "browser-errors",
+      "layer": "browser",
+      "description": "No console or uncaught page errors.",
+      "max": 0
+    },
+    {
+      "id": "viewport-overflow",
+      "layer": "browser",
+      "description": "Page stays within the viewport and visible top tabs fit their navigation.",
+      "max": 0,
+      "tabTolerancePx": 1
+    },
+    {
+      "id": "overview-progress",
+      "layer": "browser",
+      "description": "Show the wheel. Cap it while any workstream or rollout step is incomplete.",
+      "maxIncomplete": 99
+    },
+    {
+      "id": "live-reload",
+      "layer": "browser",
+      "description": "Reload preserves the selected Live Workstreams sub-tab."
+    },
+    {
+      "id": "deep-link",
+      "layer": "browser",
+      "description": "A fresh browser context restores the linked view, sub-tab, and selected batch when supplied."
+    },
+    {
+      "id": "blueprint-theme",
+      "layer": "browser",
+      "description": "Mounted blueprints inherit Light and Dark without painting a light frame in Dark.",
+      "messages": ["foreman-ready", "foreman-live"]
+    },
+    {
+      "id": "contrast",
+      "layer": "browser",
+      "description": "Visible text samples meet WCAG AA contrast in both themes.",
+      "min": 4.5
+    },
+    {
+      "id": "s1-accent-strips",
+      "layer": "browser",
+      "description": "Panels and cards have zero decorative top accent strips.",
+      "max": 0
+    },
+    {
+      "id": "s2-dead-kpis",
+      "layer": "browser",
+      "description": "Skip KPI strips that repeat adjacent counts or report no data.",
+      "max": 0
+    },
+    {
+      "id": "s4-duplicate-selectors",
+      "layer": "browser",
+      "description": "No conflicting duplicate stylesheet rules in the same context, across the page's inline and linked stylesheets.",
+      "max": 0,
+      "minRules": 500
+    },
+    {
+      "id": "http-live-sync",
+      "layer": "http",
+      "description": "GET /api/live-sync and SSE live events publish the same normalized facts. Optional sources fail independently without blocking the board.",
+      "status": 200
+    },
+    {
+      "id": "external-links",
+      "layer": "browser",
+      "description": "Every GitHub or external URL renders as a real anchor with target=\"_blank\" and rel=\"noopener noreferrer\"; the board never intercepts the click."
+    },
+    {
+      "id": "glossary-nonempty",
+      "layer": "browser",
+      "description": "When the Glossary sub-tab is shown it renders at least one term with a definition.",
+      "min": 1
+    },
+    {
+      "id": "status-explorer",
+      "layer": "browser",
+      "description": "Each legend status is a toggle button that opens the Status Explorer listing every batch, slice, task and fleet worker in that status; Esc closes it."
+    },
+    {
+      "id": "slice-detail",
+      "layer": "browser",
+      "description": "A batch with slices[] shows Full Plan & Slices; each slice expands to its tasks, verified skills, files and proof output."
+    },
+    {
+      "id": "phase-breakdown",
+      "layer": "browser",
+      "description": "A batch phase breakdown shows only the phases named by that batch’s gates, so a finished batch shows no untracked phase."
+    },
+    {
+      "id": "page-policy",
+      "layer": "http",
+      "description": "The page loads only its own stylesheet and script, under a policy that lets it reach nothing but the board. It stays embeddable.",
+      "directives": {"default-src": "'none'", "connect-src": "'self'", "frame-src": "'self'", "object-src": "'none'", "base-uri": "'none'", "form-action": "'self'"},
+      "assets": {"/board.css": "text/css", "/board.js": "text/javascript"},
+      "headers": {"x-content-type-options": "nosniff", "referrer-policy": "no-referrer"}
+    },
+    {
+      "id": "http-health",
+      "layer": "http",
+      "description": "The running server names its runtime, and it is the runtime in this directory.",
+      "status": 200
+    },
+    {
+      "id": "offline",
+      "layer": "browser",
+      "description": "Every request the board makes goes to the board itself.",
+      "max": 0
+    },
+    {
+      "id": "hero-readout",
+      "layer": "browser",
+      "description": "The wheel sits beside the full headline, above Live for partners, In flight and Waiting on you. The hero says what is still open below 100%, shows the amber badge exactly when something waits on the owner, and says when the readout was written."
+    },
+    {
+      "id": "readout-honesty",
+      "layer": "browser",
+      "description": "Blocked work is called out, active work the written readout omits is added to In flight and marked, and a readout behind the work is marked possibly out of date with a dated time and its age."
+    },
+    {
+      "id": "live-sync-panel",
+      "layer": "browser",
+      "description": "File leases group by holder, failing checks are called out, work merged after the release is listed, the coordinator and its workers show, and the sync line names any source it could not read."
+    },
+    {
+      "id": "decision-keys",
+      "layer": "browser",
+      "description": "Answers are numbered and picked by digit inside a decision, W moves to what is waiting, and a reply the coordinator did not receive offers Send again."
+    },
+    {
+      "id": "timeline-axis",
+      "layer": "browser",
+      "description": "Timeline axis labels stay on the track and never overlap."
+    },
+    {
+      "id": "runtime-upgrade",
+      "layer": "data",
+      "description": "init-board.mjs upgrade replaces only runtime.files, leaves runtime.data byte-identical, and rollback restores the previous runtime."
+    },
+    {
+      "id": "updater-status",
+      "layer": "data",
+      "description": "status and sync --dry-run write nothing; sync saves what the live sources show and no live-only field; set-brief --merge keeps every part it is not given."
+    }
+  ],
+  "modes": {
+    "standard": {
+      "configMode": "standard",
+      "requires": ["config", "state", "guide"],
+      "optional": ["blueprint", "replies"]
+    },
+    "time_warp": {
+      "configMode": "time-warp",
+      "requires": ["config", "state", "guide"],
+      "conditionalFields": ["guide.batches", "guide.demo"],
+      "detectedBy": ["config.mode", "Gate 1", "Gate 2", "guide.batches", "guide.demo"]
+    }
+  },
+  "browser": {
+    "viewports": [
+      {"width": 1440, "height": 900},
+      {"width": 420, "height": 800},
+      {"width": 390, "height": 844}
+    ],
+    "themes": [
+      "light",
+      "dark"
+    ]
+  }
+}

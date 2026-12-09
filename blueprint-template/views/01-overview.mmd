@@ -1,0 +1,28 @@
+%%{init: {"flowchart": {"htmlLabels": false}}}%%
+flowchart TD
+	start(["Someone asks for help"])
+	read["The skill reads the request"]
+	ready{{"Is everything it needs here?"}}
+	ask(["Ask one short question"])
+	work["Do the work in clear steps"]
+	check{{"Does the result pass its checks?"}}
+	done(["Hand back a finished result"])
+
+	start --> read
+	read --> ready
+	ready -->|"Something missing"| ask
+	ask -.->|"Answer received"| read
+	ready -->|"Ready"| work
+	work --> check
+	check -.->|"Not yet"| work
+	check -->|"Passes"| done
+
+	class start,done terminal
+	class read,work stage
+	class ask worker
+	class ready,check gate
+
+	classDef stage fill:#dcebf8,stroke:#315675,color:#172939
+	classDef worker fill:#d7f0e8,stroke:#357369,color:#172939
+	classDef gate fill:#fff0c9,stroke:#89641f,color:#172939
+	classDef terminal fill:#f0f0f0,stroke:#666666,color:#172939

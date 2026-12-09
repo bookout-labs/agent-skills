@@ -1,0 +1,33 @@
+%%{init: {"layout": "elk", "flowchart": {"htmlLabels": false}}}%%
+flowchart TD
+	req(["Large plan starts"])
+	designer(["Dedicated designer draws full system"])
+	visual["Plain-English interactive blueprint"]
+	baseline["Compare drawing to current codebase"]
+	controls{{"Baseline check and 3 failure tests pass"}}
+	laneCheck{{"Disjoint lanes, valid order, zero leaks"}}
+	stop{{"Hard Stop 1: Owner reviews blueprint"}}
+	approved(["Approved drawing pinned for all lanes"])
+
+	req --> designer
+	designer --> visual
+	designer --> baseline
+	visual --> laneCheck
+	baseline --> controls
+	controls -.->|"Probe or control fails"| designer
+	controls -->|"All probes verified"| laneCheck
+	laneCheck -.->|"Overlap or leak found"| designer
+	laneCheck -->|"Gate 1 check passes"| stop
+	stop -.->|"Owner edits or rules"| designer
+	stop -->|"Owner approves commit"| approved
+
+	class req,approved terminal
+	class visual,baseline step
+	class designer worker
+	class controls,laneCheck,stop gate
+
+	classDef stage fill:#dcebf8,stroke:#315675,color:#172939
+	classDef step fill:#edf3f8,stroke:#597187,color:#172939
+	classDef worker fill:#d7f0e8,stroke:#357369,color:#172939
+	classDef gate fill:#fff0c9,stroke:#89641f,color:#172939
+	classDef terminal fill:#f0f0f0,stroke:#666666,color:#172939

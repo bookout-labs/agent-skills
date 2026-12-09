@@ -1,0 +1,19 @@
+---
+config:
+  layout: elk
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    curve: linear
+---
+flowchart LR
+  contract["Board contract"] -->|Defines the files| scaffolder["Board setup"]
+  contract -->|Defines what to check| verifier["Board verifier"]
+  scaffolder -->|Creates| records["Settings, progress, and guide"]
+  scaffolder -->|Creates when requested| drawings["Blueprints"]
+  records -->|Feed| server["Local board server"]
+  drawings -->|Open through| server
+  verifier -->|Checks responses and actions| server
+  server -->|Shows progress and drawings| board["Progress Board"]
+  verifier -->|Checks themes, layout, and navigation| board
+  server -->|Saves| replies["Owner replies"]

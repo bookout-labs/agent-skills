@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="color-scheme" content="light dark">
+	<title>Agent Skills Gallery</title>
+	<script>
+		(() => {
+			let saved = null;
+			try { saved = localStorage.getItem("gallery-theme"); } catch {}
+			const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+			document.documentElement.dataset.theme = saved === "light" || saved === "dark" ? saved : dark ? "dark" : "light";
+		})();
+	</script>
+	<style>
+		:root {
+			--ink: #172939; --muted: #435d6f; --line: #cbd9e2; --page: #ffffff; --card: #f8fbfd; --hover: #e7f1f7;
+			--link: #184f68; --focus: #196482; --accent-bg: #dcebf8; --accent-ink: #172939; --badge-bg: #fff0c9; --badge-ink: #5c4313;
+			font-family: system-ui, -apple-system, sans-serif; color: var(--ink); color-scheme: light;
+		}
+		:root[data-theme="dark"] {
+			--ink: #e8f0f5; --muted: #b5c7d3; --line: #3b4f60; --page: #141d27; --card: #1b2733; --hover: #2b3e4f;
+			--link: #a7d8f1; --focus: #a7d8f1; --accent-bg: #274157; --accent-ink: #e8f0f5; --badge-bg: #3d3420; --badge-ink: #f3dca4;
+			color-scheme: dark;
+		}
+		* { box-sizing: border-box; }
+		html, body { background: var(--page); }
+		body { margin: 0; padding-inline: 16px; color: var(--ink); }
+		main { max-width: 1120px; margin: 0 auto; padding-bottom: 32px; }
+		header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; padding-block: 28px 20px; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
+		h1, h2, p { margin: 0; }
+		h1 { font-size: clamp(1.65rem, 4vw, 2.35rem); letter-spacing: -0.03em; line-height: 1.1; }
+		header p { margin-top: 10px; color: var(--muted); line-height: 1.55; max-width: 68ch; }
+		a { color: var(--link); text-underline-offset: 0.2em; }
+		:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+		button { min-height: 36px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; background: var(--card); color: var(--ink); font: inherit; font-size: 0.86rem; cursor: pointer; }
+		button:hover { background: var(--hover); }
+		.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+		.card { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 16px; background: var(--card); }
+		.card h2 { font-size: 1.05rem; }
+		.card p { color: var(--muted); line-height: 1.5; font-size: 0.93rem; flex: 1; }
+		.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 6px; font-size: 0.88rem; }
+		.open { display: inline-block; padding: 6px 12px; border-radius: 6px; background: var(--accent-bg); color: var(--accent-ink); font-weight: 600; text-decoration: none; }
+		.open:hover { text-decoration: underline; }
+		.badge { display: inline-block; padding: 4px 10px; border-radius: 99px; background: var(--badge-bg); color: var(--badge-ink); font-size: 0.8rem; }
+		.convention { margin-top: 28px; border: 1px solid var(--line); border-radius: 10px; padding: 16px; background: var(--card); line-height: 1.55; }
+		.convention p { color: var(--muted); margin-top: 6px; }
+		footer { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 0.86rem; color: var(--muted); }
+	</style>
+</head>
+<body>
+	<main>
+		<header>
+			<div>
+				<h1>Agent Skills</h1>
+				<p>Sixteen reusable skills for coding agents. Each card says in plain words what the skill is for. Skills with a finished blueprint open an interactive drawing of how they work.</p>
+			</div>
+			<button type="button" id="themeToggle">Toggle theme</button>
+		</header>
+		<section class="grid" aria-label="Skills">
+			<article class="card" data-skill="app-audit">
+				<h2>App Audit</h2>
+				<p>Grades every screen of an app against one map of how the app fits together, then lays out a fix plan the owner can approve.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/app-audit/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="batch-review">
+				<h2>Batch Review</h2>
+				<p>Builds one interactive page where the owner makes a batch of decisions, with conflicts shown first and a receipt sent back.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/batch-review/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="blueprint">
+				<h2>Blueprint</h2>
+				<p>Turns a short spec and one diagram per stage into an offline, plain-language page showing how a system works. It is the repeatable generator behind every skill blueprint.</p>
+				<div class="actions"><a class="open" href="../skills/blueprint/blueprint/index.html">Open Blueprint →</a><a class="doc" href="../skills/blueprint/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="cloud-lanes">
+				<h2>Cloud Lanes</h2>
+				<p>Decides which work stays on local machines and which goes to background cloud workers, and picks a reviewer from another model family.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/cloud-lanes/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="code-audit">
+				<h2>Code Audit</h2>
+				<p>A read-only scan of a codebase's craft, architecture, security, reliability and tests, using repeatable probes.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/code-audit/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="command-board">
+				<h2>Command Board</h2>
+				<p>One phone-sized screen over several Progress Boards: combined progress, what waits on you, and what just shipped.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/command-board/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="council">
+				<h2>Council</h2>
+				<p>Three models from different providers review the same work, score it, and climb toward a better version together.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/council/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="factory-scorecard">
+				<h2>Factory Scorecard</h2>
+				<p>A weekly friction audit of the build pipeline from merged changes, failed checks and handoffs, ending in three priority decisions.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/factory-scorecard/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="merge-queue-guard">
+				<h2>Merge Queue Guard</h2>
+				<p>Sorts failed checks into real breaks and flaky ones, retries a confirmed flake once, and flags the ones that keep coming back.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/merge-queue-guard/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="perf-audit">
+				<h2>Performance Audit</h2>
+				<p>Repeatable performance budgets for bundle size, test time, page routes, payloads and database query plans.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/perf-audit/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="prod-canary">
+				<h2>Production Canary</h2>
+				<p>A scheduled read-only look at known live records that raises an alert when something drifts and again when it recovers.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/prod-canary/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="progress-board">
+				<h2>Progress Board</h2>
+				<p>A local page that shows in five seconds how far a project is, what is live, what is in flight, what is blocked and what waits on the owner.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/progress-board/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="prose-audit">
+				<h2>Prose Audit</h2>
+				<p>Moves enforceable rules out of agent instructions into checks, then runs a blinded test to keep only the writing that earns its place.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/prose-audit/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="shipped-digest">
+				<h2>Shipped Digest</h2>
+				<p>A one-page summary of what just went live, with before and after pictures and links, readable in about ninety seconds.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/shipped-digest/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="time-warp">
+				<h2>Time Warp</h2>
+				<p>Builds a large plan as one batch from an owner-approved drawing: parallel builders, one whole review, one release, three hard stops.</p>
+				<div class="actions"><a class="open" href="../skills/time-warp/blueprint/index.html">Open Blueprint →</a><a class="doc" href="../skills/time-warp/SKILL.md">Read the skill</a></div>
+			</article>
+			<article class="card" data-skill="walkthrough">
+				<h2>Walkthrough</h2>
+				<p>Turns a screen-and-voice walkthrough recording into build waves that can run side by side and a short decision review.</p>
+				<div class="actions"><span class="badge">Blueprint planned</span><a class="doc" href="../skills/walkthrough/SKILL.md">Read the skill</a></div>
+			</article>
+		</section>
+		<section class="convention">
+			<h2>Skill Blueprint Convention</h2>
+			<p>Every skill can carry a blueprint: one offline page with plain-language diagrams and three short cards under each one. Start from the <a href="../blueprint-template/index.html">blueprint template</a> and read its guide to add one.</p>
+		</section>
+		<footer>Offline page · No external dependencies</footer>
+	</main>
+	<script>
+		document.getElementById("themeToggle").addEventListener("click", () => {
+			const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+			document.documentElement.dataset.theme = next;
+			try { localStorage.setItem("gallery-theme", next); } catch {}
+		});
+	</script>
+</body>
+</html>

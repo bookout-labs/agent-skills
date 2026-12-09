@@ -1,0 +1,61 @@
+{
+  "title": "Library wayfinding review",
+  "description": "Choose the wording, placement and finish for a set of sample library signs.",
+  "items": [
+    {
+      "id": "entry-label",
+      "category": "Wording",
+      "title": "Entry sign wording",
+      "summary": "Choose one label for the entrance to the quiet reading area.",
+      "priority": true,
+      "comparison": [
+        { "label": "Current sign", "text": "Quiet Room. The same wording appears on the floor map." },
+        { "label": "Proposed sign", "text": "Silent Reading. The wording makes the room’s expectation explicit." }
+      ],
+      "options": ["supersede", "hold", "deny"],
+      "commentPrompt": "Note any wording you want on the final sign."
+    },
+    {
+      "id": "floor-map",
+      "category": "Placement",
+      "title": "Floor map location",
+      "summary": "Choose between the wall beside the stairs and the pillar opposite the entrance.",
+      "priority": true,
+      "comparison": [
+        { "label": "Stair wall", "text": "Visible from both stair landings. Takes longer to spot from the entrance." },
+        { "label": "Entrance pillar", "text": "Visible when visitors first arrive. The near side faces away from the stairs." }
+      ],
+      "options": ["approve", "hold", "deny"],
+      "toggle": { "label": "Include a second map by the stairs", "default": false }
+    },
+    {
+      "id": "arrow-height",
+      "category": "Placement",
+      "title": "Arrow placement",
+      "summary": "Place directional arrows at a consistent height on each floor.",
+      "options": ["approve", "hold", "deny"]
+    },
+    {
+      "id": "matte-finish",
+      "category": "Finish",
+      "title": "Matte finish",
+      "summary": "Use a matte sample for the signs facing the tall windows.",
+      "options": ["approve", "hold", "deny"],
+      "toggle": { "label": "Request a second sample", "default": false }
+    },
+    {
+      "id": "desk-label",
+      "category": "Wording",
+      "title": "Help desk sign",
+      "summary": "Use the label Help Desk on the map and on the freestanding sign.",
+      "options": ["approve", "hold", "deny"]
+    },
+    {
+      "id": "corner-sample",
+      "category": "Finish",
+      "title": "Corner radius sample",
+      "summary": "Review rounded corners on the small freestanding sign.",
+      "options": ["approve", "hold", "deny"]
+    }
+  ]
+}

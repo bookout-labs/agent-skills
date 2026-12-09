@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "weigh-schema.json",
+  "title": "Review findings to weigh",
+  "description": "A reviewer's findings for weigh.mjs. Enums mirror src/foreman/finding.py (Likelihood, Cost) and the three fixed review questions in src/foreman/stages/review.md. weigh.mjs reads its enums from this file.",
+  "type": "array",
+  "items": { "$ref": "#/$defs/finding" },
+  "$defs": {
+    "citation": {
+      "type": "string",
+      "pattern": "^.+:[1-9][0-9]*$",
+      "description": "Repository-relative file:line at the reviewed commit."
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "title", "path", "likelihood", "cost", "location", "evidence"],
+      "properties": {
+        "kind": {
+          "enum": ["scope", "breakage", "patch"],
+          "description": "The fixed review question it answers. scope = pass (a): does the change deliver the issue, and only the issue? breakage = pass (b): what does it break beyond the diff, in callers, data and security? patch = pass (c): is it a fix or a patch: does it remove the cause, or add a guard, retry, wrapper or flag the plan did not name, duplicate existing code or ignore the repository's pattern?"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "path": {
+          "type": ["string", "null"],
+          "description": "Concrete inputs and state that reach the finding through the code as it stands, or null if none. Name any unusual event here. Null is always a note."
+        },
+        "likelihood": {
+          "enum": ["every run", "some runs", "only after a named unusual event"]
+        },
+        "cost": {
+          "enum": ["wrong merge", "lost work", "halted run", "wasted spend", "misleading text"]
+        },
+        "location": {
+          "anyOf": [{ "$ref": "#/$defs/citation" }, { "type": "null" }],
+          "description": "file:line of the finding in the change, or null."
+        },
+        "cites": {
+          "anyOf": [{ "$ref": "#/$defs/citation" }, { "type": "null" }],
+          "description": "patch: file:line of the existing code the change duplicates or works around. breakage: file:line of a new test's mock of a boundary the plan names."
+        },
+        "evidence": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The cited code, or the observed output of the failing command."
+        },
+        "command": {
+          "type": ["string", "null"],
+          "description": "scope/breakage: a command that fails at the reviewed commit because of the defect. Its observed output goes in evidence."
+        }
+      }
+    }
+  }
+}

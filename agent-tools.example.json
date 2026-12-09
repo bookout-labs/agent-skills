@@ -1,0 +1,21 @@
+{
+  "brandName": "Acme",
+  "defaultRepo": "example-org/example-repo",
+  "appSlug": "acme-agent-bot",
+  "appConfigDir": "~/.config/acme-agent-bot",
+  "launchdPrefix": "com.example",
+  "privateRoot": "~/private-work",
+  "privatePathPatterns": ["private-work", "acme-internal"],
+  "productionBaseUrl": "https://app.example.com",
+  "slack": {
+    "dotChannelId": "C0123456789",
+    "dotMention": "@agent-bot"
+  },
+  "scorecard": {
+    "outDir": "~/private-work/factory-scorecard",
+    "doctorRepos": ["example-org/example-repo", "example-org/example-engine"]
+  },
+  "prodCanary": {
+    "configPath": "~/private-work/prod-canary/canary.json"
+  }
+}

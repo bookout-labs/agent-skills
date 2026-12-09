@@ -1,0 +1,305 @@
+{
+  "ui_version": 8,
+  "models": {
+    "Sol": {"version": "6.2", "effort": "High"},
+    "Terra": {"version": "6.1", "effort": "High"}
+  },
+  "snapshot_note": "Example release snapshot · refreshes every 4s",
+  "brief": {
+    "updated_at": "2026-04-15T14:35:00Z",
+    "headline": "Nothing is live for customers yet. Workspace exports are ready and need your go-ahead for the pilot; scheduled delivery is blocked until that pilot starts.",
+    "live": [],
+    "in_flight": [
+      {"title": "Workspace exports", "note": "Passed review. Waiting on your pilot approval.", "batch": "42"},
+      {
+        "title": "Scheduled delivery",
+        "note": "The schedule editor is being built. Delivery tests are blocked until the export pilot starts.",
+        "batch": "57"
+      }
+    ],
+    "on_you": [
+      {"title": "Pick the pilot workspace", "note": "The team needs a name before the pilot can be switched on."}
+    ]
+  },
+  "needs_owner": [
+    {
+      "id": "approve-export-pilot-48-cafe4821",
+      "title": "Approve the workspace export pilot",
+      "summary": "Every check passed and the reviewer signed off. Choose whether to open exports to the pilot workspace.",
+      "url": "https://github.com/acme-example/platform/pull/48",
+      "details": {
+        "problem": "Workspace exports are ready for a pilot.",
+        "why_asking": "The release needs your approval before any workspace can download exports.",
+        "facts": ["Reviewed commit: cafe4821", "218 checks passed in 46.2 seconds", "The feature flag limits the pilot to one workspace"]
+      },
+      "options": [
+        {"id": "approve", "label": "Approve the pilot", "recommended": true},
+        {"id": "hold", "label": "Hold the pilot"}
+      ]
+    }
+  ],
+  "batches": [
+    {
+      "issue": 42,
+      "name": "Workspace exports",
+      "label": "Exports #42",
+      "progress": 90,
+      "eta": "2026-04-15T19:30:00Z",
+      "gates": {"Plan": "done", "Build": "done", "Gate 3": "done", "PR": "review", "Merged": "pending"},
+      "phase_notes": {
+        "plan": "The design established that only workspace admins can export.",
+        "build": "The export route and the pilot setting are ready.",
+        "review": "The reviewer rechecked the permission fix and verified both trace rows.",
+        "pr": "PR #48 is awaiting pilot approval."
+      },
+      "review_counts": {"done": 1, "total": 1},
+      "head": "cafe4821",
+      "pr_url": "https://github.com/acme-example/platform/pull/48",
+      "tests": "218 / 218 checks",
+      "seconds": 46.2,
+      "explain": {
+        "what": "Lets workspace admins download their report as a CSV.",
+        "why": "Admins can work with their data outside the platform.",
+        "now": "The export passed review and is waiting for pilot approval."
+      },
+      "sections": [
+        {
+          "name": "Export flow",
+          "phase": "build",
+          "explain": {
+            "what": "Checks the CSV download and controls which workspaces see it.",
+            "why": "Only workspace admins in the pilot can download their reports.",
+            "now": "Both checks passed. The release owner can approve the pilot."
+          },
+          "tasks": [
+            {
+              "label": "Generate scoped CSV",
+              "status": "done",
+              "progress": 100,
+              "owner": "Sol",
+              "cloud": true,
+              "explain": {
+                "what": "Generates a CSV for the selected workspace.",
+                "why": "Admins should only receive their own data.",
+                "now": "A test with two workspaces confirmed that only the selected one appears."
+              }
+            },
+            {
+              "label": "Verify the pilot flag",
+              "phase": "review",
+              "status": "done",
+              "progress": 100,
+              "owner": "Terra",
+              "explain": {
+                "what": "Controls which workspace sees the download button.",
+                "why": "The team can gather feedback from one workspace first.",
+                "now": "The button appears only in the pilot workspace."
+              }
+            }
+          ]
+        }
+      ],
+      "slices": [
+        {
+          "id": "E1",
+          "name": "Scoped CSV download",
+          "status": "done",
+          "progress": 100,
+          "owner": "Sol",
+          "summary": "Admins download one CSV with only their workspace's rows.",
+          "tasks": [
+            {"label": "Build the scoped export query", "status": "done"},
+            {"label": "Stream the CSV from the download route", "status": "done"}
+          ],
+          "skills": [
+            {
+              "name": "time-warp Gate 2",
+              "status": "done",
+              "evidence": "Trace rows T1-T2 written from the drawing and checked by a second session."
+            },
+            {"name": "npm run check", "status": "done", "evidence": "412/412 tests in 48s on the reviewed head."}
+          ],
+          "files": ["src/exports/query.ts", "src/exports/route.ts", "test/exports.test.mjs"],
+          "output": {
+            "summary": "T1 passed: an admin received 3 rows and no other workspace's data.",
+            "command": "npm run test:exports",
+            "url": "https://github.com/acme-example/platform/pull/48"
+          }
+        },
+        {
+          "id": "E2",
+          "name": "Member refusal",
+          "status": "done",
+          "progress": 100,
+          "owner": "Terra",
+          "summary": "Members get a clear refusal and no export job is queued.",
+          "tasks": [
+            {"label": "Refuse members before queueing", "status": "done"}
+          ],
+          "skills": [
+            {"name": "time-warp Gate 3", "status": "done", "evidence": "Independent review caught one leaked job; fixed and rechecked."}
+          ],
+          "files": ["src/exports/route.ts"],
+          "output": {"summary": "T2 passed: the member saw the refusal and the queue stayed empty."}
+        },
+        {
+          "id": "E3",
+          "name": "Pilot release check",
+          "status": "review",
+          "progress": 80,
+          "owner": "Sol",
+          "summary": "The pilot workspace can reach the export; everyone else cannot yet.",
+          "tasks": [
+            {"label": "Verify the pilot flag on staging", "status": "done"},
+            {"label": "Merge PR #48 after review", "status": "review"}
+          ],
+          "skills": [
+            {"name": "verify-board", "status": "done", "evidence": "Board verifier passed after the slice plan was added."},
+            {"name": "live release check", "status": "pending", "evidence": "Runs after merge against the release URL."}
+          ],
+          "files": ["config/flags.json"]
+        }
+      ]
+    },
+    {
+      "issue": 57,
+      "name": "Scheduled delivery",
+      "label": "Delivery #57",
+      "issue_url": "https://github.com/acme-labs-example/reporting/issues/57",
+      "progress": 35,
+      "eta": "2026-04-17T21:00:00Z",
+      "gates": {"Plan": "done", "Build": "blocked", "Gate 3": "pending", "PR": "pending", "Merged": "pending"},
+      "phase_notes": {
+        "plan": "The schedule uses the workspace's timezone.",
+        "build": "The editor saves a weekly schedule. Delivery tests need the pilot export format."
+      },
+      "review_counts": {"done": 0, "total": 0},
+      "seconds": 145,
+      "explain": {
+        "what": "Sends workspace reports on a schedule.",
+        "why": "Admins can receive reports without downloading each one by hand.",
+        "now": "The team is building the editor. Delivery tests need the pilot export format."
+      },
+      "sections": [
+        {
+          "name": "Delivery settings",
+          "phase": "build",
+          "explain": {
+            "what": "Lets admins choose when reports arrive.",
+            "why": "Reports should arrive at the expected local time.",
+            "now": "The editor saves a weekly schedule. Delivery testing is waiting on the export pilot."
+          },
+          "tasks": [
+            {
+              "label": "Save a schedule",
+              "status": "building",
+              "progress": 70,
+              "owner": "Sol",
+              "explain": {
+                "what": "Saves the time, timezone and day an admin chooses.",
+                "why": "Each workspace can pick a schedule that suits its team.",
+                "now": "The builder is checking timezone and day-of-week validation."
+              }
+            },
+            {
+              "label": "Verify scheduled delivery",
+              "status": "blocked",
+              "progress": 0,
+              "owner": "Terra",
+              "explain": {
+                "what": "Checks the report arrives at the chosen time.",
+                "why": "A saved schedule is useful only if the report arrives when expected.",
+                "now": "The test needs a report in the export pilot format."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {"label": "Exports PR #48", "seconds": 46.2, "status": "done", "batch": "42"},
+    {"label": "Delivery build", "seconds": 145, "status": "done", "batch": "57"}
+  ],
+  "trace_results": {
+    "42": {
+      "R01": {"status": "pass", "note": "Only the selected workspace appeared in the download."},
+      "R02": {"status": "pass", "note": "The request was refused and no export was queued."}
+    }
+  },
+  "quality": [
+    {"label": "Exports trace", "done": 2, "total": 2},
+    {"label": "Exports review", "done": 1, "total": 1},
+    {"label": "Delivery trace", "done": 1, "total": 4},
+    {"label": "Exports probes", "done": 5, "total": 6, "resolved": 6, "detail": "5 pass · 1 weighed note (#49)"}
+  ],
+  "fleet": [
+    {
+      "lane": "Schedule editor · building",
+      "repo": "acme-labs-example/reporting",
+      "url": "https://github.com/acme-labs-example/reporting/issues/57",
+      "model": "Sol",
+      "cloud": true,
+      "status": "building",
+      "started_at": "2026-04-15T14:05:00Z",
+      "eta": "2026-04-16T18:00:00Z",
+      "explain": {
+        "what": "Adds the screen for choosing a delivery day and time.",
+        "why": "Admins can schedule reports in their own timezone.",
+        "now": "The editor can save weekly schedules. Validation checks are in progress."
+      }
+    }
+  ],
+  "milestones": [
+    {
+      "at": "2026-04-15T13:15:00Z",
+      "batch": "42",
+      "status": "done",
+      "title": "Workspace exports passed integration",
+      "summary": "Both trace rows passed through the download route.",
+      "next": "Independent review could start."
+    },
+    {"at": "2026-04-15T14:05:00Z", "label": "Scheduled delivery build started → Verify the first save", "status": "building"},
+    {"at": "2026-04-15T14:32:00Z", "label": "PR #48 needs approval → Open exports to the pilot workspace", "status": "review"}
+  ],
+  "rollout": [
+    {
+      "label": "Verify exports in staging",
+      "status": "done",
+      "progress": 100,
+      "explain": {
+        "what": "Checks download access with admin and member accounts.",
+        "why": "A member should never receive an export.",
+        "now": "Both access checks passed."
+      }
+    },
+    {
+      "label": "Enable the pilot workspace",
+      "status": "review",
+      "progress": 80,
+      "explain": {
+        "what": "Turns on downloads for one workspace.",
+        "why": "The team can see how admins use exports in practice.",
+        "now": "The release owner has the approval request."
+      }
+    },
+    {
+      "label": "Enable for all workspaces",
+      "status": "pending",
+      "progress": 0,
+      "explain": {
+        "what": "Makes downloads available to every workspace admin.",
+        "why": "All workspace admins can use their report data outside the platform.",
+        "now": "The team will review pilot feedback first."
+      }
+    }
+  ],
+  "rollout_caption": "Workspace export rollout",
+  "dag_explain": {
+    "baseline": {
+      "what": "Provides the workspace and reporting services that exports build on.",
+      "why": "Exports can use the same access rules as the reporting screen.",
+      "now": "The baseline is live."
+    }
+  }
+}
