@@ -1,7 +1,7 @@
 {
   "version": 1,
   "runtime": {
-    "version": "2026.12.09.1",
+    "version": "2026.12.09.2",
     "files": ["server.mjs", "board-service.mjs", "index.html", "board.css", "board.js", "board-model.mjs", "board-update.mjs", "board-contract.json", "verify-board.mjs"],
     "data": ["config.json", "state.json", "how-it-works.json", "owner-replies.json", "blueprints"]
   },

@@ -11,61 +11,87 @@ function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   document.documentElement.style.colorScheme = theme;
 }
-if (window.parent !== window) { try { applyTheme(window.parent.document.documentElement.dataset.theme); } catch {} }
+if (window.parent !== window) {
+  document.documentElement.classList.add('embedded');
+  try { applyTheme(window.parent.document.documentElement.dataset.theme); } catch {}
+}
 </script>
 <style>
-/* Same tokens as the Progress Board (templates/index.html), so a mounted drawing reads as part of the board. */
+/* Same tokens as the Progress Board (templates/board.css), so a mounted drawing reads as part of the board. */
 :root {
   color-scheme:light;
   font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
-  --text-xs:11px; --text-sm:12px; --text-base:14px; --text-md:16px; --text-lg:20px; --text-xl:24px;
-  --radius-sm:6px; --radius-md:10px; --radius-pill:999px;
-  --bg:light-dark(#f5f6f8,#0b0d10); --card:light-dark(#ffffff,#121519);
-  --soft:light-dark(#f3f4f6,#181c22); --sunk:light-dark(#eaecf0,#1f242c);
-  --line:light-dark(#e3e5ea,#232932); --line-strong:light-dark(#c6cad2,#3a424e);
-  --ink:light-dark(#0f1218,#eceef2); --muted:light-dark(#4a5060,#b3b9c5); --quiet:light-dark(#5c6372,#98a0ad);
-  --accent:light-dark(#2563eb,#5b9cff); --accent-ink:light-dark(#1d4ed8,#8ab8ff); --on-accent:#ffffff; --focus:light-dark(#2563eb,#5b9cff);
-  --diagram-surface:light-dark(#ffffff,#161a20); --diagram-ink:light-dark(#0f1218,#e6e9ee);
-  --diagram-node:light-dark(#f3f6fb,#1f2630); --diagram-line:light-dark(#5c6372,#98a0ad);
-  --diagram-dot:light-dark(#e3e5ea,#232932);
+  --text-xs:11px; --text-sm:12px; --text-base:14px; --text-md:16px; --text-lg:20px;
+  --radius-sm:7px; --radius-md:12px; --radius-pill:999px;
+  --bg:light-dark(#f5f5f2,#090a0c); --card:light-dark(#ffffff,#101216);
+  --soft:light-dark(#f3f3f0,#16191e); --sunk:light-dark(#eae9e4,#1c2027);
+  --line:light-dark(#e7e6e1,#1f232a); --line-strong:light-dark(#cfcec7,#343a45); --field-line:light-dark(#8a8e97,#646c7a);
+  --ink:light-dark(#111318,#eef0f3); --muted:light-dark(#454a55,#b4bac5); --quiet:light-dark(#5b616d,#939ba9);
+  --accent:light-dark(#2159d6,#5b9cff); --focus:var(--accent);
+  --diagram-surface:light-dark(#ffffff,#14171c); --diagram-ink:light-dark(#111318,#e6e9ee);
+  --diagram-node:light-dark(#f5f5f2,#1e232b); --diagram-line:light-dark(#5b616d,#939ba9);
+  --diagram-dot:light-dark(#e7e6e1,#22272f);
+  --ring:0 0 0 1px var(--line),0 1px 2px light-dark(#1113180a,#00000033);
+  --float:0 0 0 1px light-dark(#1113181f,#ffffff17),0 2px 6px light-dark(#11131812,#00000066),0 10px 24px -10px light-dark(#11131833,#000000b3);
+  --ease:cubic-bezier(.2,.8,.2,1);
+  /* The board's own gutter and measure, so a mounted drawing lines up with the tabs above it. */
+  --gutter:24px; --measure:1240px;
 }
 :root[data-theme=light] { color-scheme:light; }
 :root[data-theme=dark] { color-scheme:dark; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) { color-scheme:dark; } }
 * { box-sizing:border-box; }
+[hidden] { display:none !important; }
 html { background:var(--bg); }
-body { margin:0; background:var(--bg); color:var(--ink); font-size:var(--text-base); line-height:1.45; -webkit-font-smoothing:antialiased; }
+body { margin:0; background:var(--bg); color:var(--ink); font-size:var(--text-base); line-height:1.5; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
 h1, h2, h3, p { margin:0; }
-a { color:var(--accent-ink); text-underline-offset:.2em; }
+a { color:var(--ink); text-decoration-color:var(--line-strong); text-decoration-thickness:1px; text-underline-offset:3px; }
+a:hover { text-decoration-color:currentColor; }
 button, select { font:inherit; color:inherit; }
 :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 
-/* One compact header row: drawing title, then the section switcher. */
-.bar { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:12px; padding:8px 16px; background:var(--card); border-bottom:1px solid var(--line); }
-.bar h1 { flex:0 1 auto; min-width:0; font-size:var(--text-md); font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.pills { flex:1 1 auto; min-width:0; display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; justify-content:safe flex-end; }
+/* One quiet header row: the drawing, then its sections as one segmented control. */
+.bar { position:sticky; top:0; z-index:3; display:flex; align-items:center; gap:16px; min-height:52px; padding:8px max(var(--gutter),calc((100% - var(--measure)) / 2)); background:color-mix(in srgb,var(--bg) 86%,transparent); backdrop-filter:saturate(1.4) blur(12px); border-bottom:1px solid var(--line); }
+.bar h1 { flex:0 1 auto; min-width:0; font-size:var(--text-md); font-weight:650; letter-spacing:-.015em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pills { flex:0 1 auto; min-width:0; display:flex; gap:2px; margin-left:auto; padding:3px; border-radius:10px; background:var(--sunk); overflow-x:auto; scrollbar-width:none; }
 .pills::-webkit-scrollbar { display:none; }
-.pills a { flex:none; padding:5px 12px; border:1px solid var(--line); border-radius:var(--radius-pill); font-size:var(--text-sm); font-weight:600; color:var(--muted); text-decoration:none; white-space:nowrap; }
-.pills a:hover { color:var(--ink); border-color:var(--line-strong); }
-.pills a[aria-current=location] { color:var(--accent-ink); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,transparent); }
-.picker { display:none; flex:none; max-width:55%; padding:5px 8px; border:1px solid var(--line-strong); border-radius:var(--radius-sm); background:var(--card); font-size:var(--text-sm); }
+.pills a { flex:none; display:inline-flex; align-items:center; min-height:28px; padding:4px 13px; border-radius:var(--radius-sm); color:var(--muted); font-size:var(--text-sm); font-weight:550; text-decoration:none; white-space:nowrap; transition:background .15s var(--ease),color .15s var(--ease); }
+.pills a:hover { color:var(--ink); }
+.pills a[aria-current=location] { background:var(--card); color:var(--ink); font-weight:650; box-shadow:0 0 0 1px light-dark(#1113180f,#ffffff12),0 1px 2px light-dark(#11131824,#00000080); }
+.pills a:focus-visible { outline-offset:-2px; }
+.picker { display:none; flex:0 1 auto; min-width:0; max-width:58%; min-height:34px; margin-left:auto; padding:4px 30px 4px 11px; appearance:none; border:1px solid var(--line-strong); border-radius:var(--radius-sm); background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) calc(100% - 15px) 55%/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) calc(100% - 10px) 55%/5px 5px no-repeat,var(--card); font-size:var(--text-sm); font-weight:550; text-overflow:ellipsis; }
 
-main { max-width:1120px; margin:0 auto; padding:16px 16px 24px; }
-.lede { color:var(--muted); max-width:72ch; }
-.section-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 12px; margin-top:16px; }
-.section-head h2 { font-size:var(--text-lg); font-weight:650; letter-spacing:-.01em; }
-.section-head p { flex-basis:100%; color:var(--muted); max-width:72ch; }
+main { max-width:calc(var(--measure) + 2 * var(--gutter)); margin:0 auto; padding:18px var(--gutter) 32px; }
+.lede { color:var(--muted); max-width:76ch; text-wrap:pretty; }
+.section-head { display:grid; gap:4px; margin-top:18px; }
+.lede[hidden] + #sections .section-head { margin-top:0; }
+.section-head h2 { font-size:var(--text-lg); font-weight:650; letter-spacing:-.02em; line-height:1.25; }
+.section-head p { color:var(--muted); max-width:76ch; text-wrap:pretty; }
+.section-head:not(:has(:not(.sr))) { display:none; }
 
 /* The diagram sits on a themed surface. Inline SVG is re-inked from tokens; nothing is colour-inverted. */
-.frame { margin-top:12px; border:1px solid var(--line); border-radius:var(--radius-md); overflow:hidden; background:var(--diagram-surface); }
-.tools { display:flex; align-items:center; gap:6px; padding:6px 8px; border-bottom:1px solid var(--line); background:var(--soft); }
-.tools button { min-width:34px; min-height:30px; padding:0 10px; border:1px solid var(--line-strong); border-radius:var(--radius-sm); background:var(--card); font-size:var(--text-sm); font-weight:600; cursor:pointer; }
-.tools button:hover { border-color:var(--accent); color:var(--accent-ink); }
-.tools output { margin-left:auto; font-size:var(--text-sm); color:var(--quiet); font-variant-numeric:tabular-nums; }
-.tools .hint { font-size:var(--text-xs); color:var(--quiet); }
-.canvas { position:relative; height:clamp(300px,60vh,620px); overflow:hidden; cursor:grab; touch-action:none; background:var(--diagram-surface) radial-gradient(var(--diagram-dot) 1px,transparent 1px) 0 0/18px 18px; }
+.frame { position:relative; margin-top:14px; border-radius:var(--radius-md); overflow:hidden; background:var(--diagram-surface); box-shadow:var(--ring); }
+.canvas { position:relative; height:clamp(300px,60vh,640px); overflow:hidden; cursor:grab; touch-action:none; background:var(--diagram-surface) radial-gradient(var(--diagram-dot) 1px,transparent 1px) 0 0/20px 20px; }
+/* An edge fades where the drawing runs past it, so a drawing too large for the canvas reads as "more this way". */
+.canvas { --more-left:0px; --more-right:0px; --more-up:0px; --more-down:0px;
+  mask-image:linear-gradient(to right,transparent,#000 var(--more-left),#000 calc(100% - var(--more-right)),transparent),linear-gradient(to bottom,transparent,#000 var(--more-up),#000 calc(100% - var(--more-down)),transparent);
+  mask-composite:intersect; }
+.canvas[data-more~=left] { --more-left:32px; }
+.canvas[data-more~=right] { --more-right:32px; }
+.canvas[data-more~=up] { --more-up:32px; }
+.canvas[data-more~=down] { --more-down:32px; }
 .canvas.dragging { cursor:grabbing; }
 .canvas:focus-visible { outline-offset:-3px; }
+/* Zoom lives on the drawing, where the hand already is: out, the current scale, in, then the two presets. */
+.tools { position:absolute; right:12px; bottom:12px; z-index:1; display:flex; align-items:center; gap:1px; padding:3px; border-radius:10px; background:var(--card); box-shadow:var(--float); }
+.tools button { display:grid; place-items:center; min-width:30px; min-height:30px; padding:0 9px; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--muted); font-size:var(--text-sm); font-weight:600; cursor:pointer; transition:background .12s var(--ease),color .12s var(--ease); }
+.tools button:hover { background:var(--sunk); color:var(--ink); }
+.tools button:active { background:var(--line-strong); }
+.tools button[data-zoom=in],.tools button[data-zoom=out] { padding:0; font-size:var(--text-md); font-weight:500; line-height:1; }
+.tools output { min-width:44px; color:var(--ink); font-size:var(--text-sm); font-weight:600; font-variant-numeric:tabular-nums; text-align:center; }
+.tools i { width:1px; height:16px; margin:0 3px; background:var(--line-strong); }
+.hint { position:absolute; left:14px; bottom:16px; z-index:1; padding:2px 8px; border-radius:var(--radius-pill); background:color-mix(in srgb,var(--diagram-surface) 82%,transparent); color:var(--quiet); font-size:var(--text-xs); pointer-events:none; }
 .diagram { position:absolute; left:0; top:0; transform-origin:0 0; user-select:none; }
 .diagram > img { display:block; max-width:none; pointer-events:none; }
 .diagram > svg { display:block; max-width:none; pointer-events:none; background:transparent !important; color:var(--diagram-ink); }
@@ -75,23 +101,39 @@ main { max-width:1120px; margin:0 auto; padding:16px 16px 24px; }
 .diagram svg .edgePath path, .diagram svg path.flowchart-link, .diagram svg .edge path { stroke:var(--diagram-line) !important; }
 .diagram svg marker path, .diagram svg .arrowheadPath { fill:var(--diagram-line) !important; stroke:var(--diagram-line) !important; }
 .diagram svg .edgeLabel rect, .diagram svg .labelBkg { fill:var(--diagram-surface) !important; background:var(--diagram-surface) !important; }
-.fallback { padding:16px; color:var(--muted); }
+.fallback { padding:28px 16px; color:var(--muted); text-align:center; }
 
-.summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:12px; }
-.summary article { padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--card); }
-.summary h3 { font-size:var(--text-sm); font-weight:650; color:var(--quiet); }
-.summary p { margin-top:4px; }
-.notes:not([hidden]) { margin-top:16px; display:grid; gap:8px; padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--card); }
-.notes h2 { font-size:var(--text-md); }
-footer { display:flex; flex-wrap:wrap; gap:6px 16px; margin-top:16px; font-size:var(--text-sm); }
+/* Three answers on one sheet, split by hairlines: what happens, why it matters, how the unusual cases are kept safe. */
+.summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:12px; border-radius:var(--radius-md); background:var(--card); box-shadow:var(--ring); }
+.summary article { min-width:0; padding:16px 20px 18px; overflow-wrap:anywhere; }
+.summary article + article { border-left:1px solid var(--line); }
+.summary h3 { color:var(--quiet); font-size:var(--text-xs); font-weight:650; letter-spacing:.09em; text-transform:uppercase; }
+.summary p { margin-top:6px; color:var(--ink); text-wrap:pretty; }
+.notes:not([hidden]) { display:grid; gap:10px; margin-top:18px; padding:18px 20px; border-radius:var(--radius-md); background:var(--card); box-shadow:var(--ring); }
+.notes h2 { font-size:var(--text-lg); font-weight:650; letter-spacing:-.02em; }
+.notes p { color:var(--muted); max-width:84ch; }
+footer { display:flex; flex-wrap:wrap; gap:6px 18px; margin-top:18px; font-size:var(--text-sm); font-weight:550; }
+footer:empty { display:none; }
 
+:root.embedded { --gutter:20px; }
+@media (max-width:740px) { :root,:root.embedded { --gutter:12px; } }
 @media (max-width:640px) {
+  .bar { gap:10px; min-height:48px; }
+  .bar h1 { font-size:15px; }
   .pills { display:none; }
-  .picker { display:block; margin-left:auto; }
+  .picker:not([hidden]) { display:block; }
+  main { padding-block:14px 24px; }
+  .section-head h2 { font-size:var(--text-md); }
+  .canvas { height:clamp(280px,56vh,560px); }
+  .tools { right:8px; bottom:8px; }
+  .tools button { min-width:34px; min-height:34px; }
+  .hint { display:none; }
   .summary { grid-template-columns:minmax(0,1fr); }
-  .tools .hint { display:none; }
+  .summary article { padding:14px 16px; }
+  .summary article + article { border-left:0; border-top:1px solid var(--line); }
 }
-@media (prefers-reduced-motion: no-preference) { .diagram.easing { transition:transform .18s cubic-bezier(.2,.8,.2,1); } }
+@media (prefers-reduced-motion: no-preference) { .diagram.easing { transition:transform .18s var(--ease); } }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
 </head>
 <body>
@@ -134,7 +176,7 @@ footer { display:flex; flex-wrap:wrap; gap:6px 16px; margin-top:16px; font-size:
   <footer id="links"></footer>
 </main>
 <script>
-const MIN_SCALE = 0.72, MAX_SCALE = 3;
+const READABLE_SCALE = 0.72, MIN_SCALE = 0.2, MAX_SCALE = 3;
 const dataScript = document.getElementById('blueprint-data') ?? document.getElementById('blueprint');
 const blueprint = JSON.parse(dataScript.textContent);
 let embeddedSvgs;
@@ -154,19 +196,24 @@ $('#intro').textContent = blueprint.intro ?? '';
 $('#intro').hidden = !blueprint.intro;
 $('#pills').innerHTML = navigation.map(s => `<a href="#${esc(s.id)}">${esc(s.label)}</a>`).join('');
 $('#picker').innerHTML = navigation.map(s => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');
+// One section needs no switcher, and a section named like the drawing needs no second heading.
+$('#pills').hidden = $('#picker').hidden = navigation.length < 2;
+const repeatsTitle = section => sections.length === 1 && section.label === blueprint.title;
+const zoomKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 $('#sections').innerHTML = sections.map(s => `
   <section class="view" id="${esc(s.id)}" aria-labelledby="h-${esc(s.id)}" hidden>
-    <div class="section-head"><h2 id="h-${esc(s.id)}">${esc(s.label)}</h2>${s.intro ? `<p>${esc(s.intro)}</p>` : ''}</div>
+    <div class="section-head"><h2 id="h-${esc(s.id)}"${repeatsTitle(s) ? ' class="sr"' : ''}>${esc(s.label)}</h2>${s.intro ? `<p>${esc(s.intro)}</p>` : ''}</div>
     <div class="frame">
-      <div class="tools" role="toolbar" aria-label="${esc(s.label)} diagram controls">
-        <button type="button" data-zoom="fit">Fit</button>
-        <button type="button" data-zoom="actual">100%</button>
-        <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
-        <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
-        <span class="hint">Drag to pan · arrow keys move · 0 fits</span>
-        <output aria-live="polite">100%</output>
-      </div>
       <div class="canvas" tabindex="0" role="img" aria-label="${esc(s.alt || s.label)}"><div class="diagram"></div></div>
+      <span class="hint" aria-hidden="true">Drag to pan · ${zoomKey} + scroll to zoom · 0 fits</span>
+      <div class="tools" role="toolbar" aria-label="${esc(s.label)} diagram controls">
+        <button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out (−)">−</button>
+        <output aria-live="polite" title="Current zoom">100%</output>
+        <button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+        <i aria-hidden="true"></i>
+        <button type="button" data-zoom="fit" title="Fit the whole drawing (0)">Fit</button>
+        <button type="button" data-zoom="actual" title="Actual size (1)">100%</button>
+      </div>
     </div>
     <div class="summary" aria-label="Plain-English summary">
       <article><h3>What happens</h3><p>${esc(s.cards?.what)}</p></article>
@@ -225,16 +272,21 @@ function setupDiagram(view, size) {
   const diagram = canvas.querySelector('.diagram');
   const output = view.querySelector('output');
   const pointers = new Map();
-  let x = 0, y = 0, scale = 1, fitted = true;
+  let x = 0, y = 0, scale = 1, fitted = true, whole = false;
   const draw = () => {
     diagram.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
     output.value = `${Math.round(scale * 100)}%`;
+    canvas.dataset.more = [x < -1 && 'left', x + size.width * scale > canvas.clientWidth + 1 && 'right',
+      y < -1 && 'up', y + size.height * scale > canvas.clientHeight + 1 && 'down'].filter(Boolean).join(' ');
   };
   const clampScale = value => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
-  // Fit never shrinks text below 72%: a tall drawing starts at its top and pans instead of becoming unreadable.
-  function fit() {
+  // The opening view never shrinks text below 72%: a large drawing starts at its top-left corner and pans instead of
+  // becoming unreadable. Asking for Fit shows the whole drawing, however small that makes it.
+  function fit(all = whole) {
     if (!canvas.clientWidth) return;
-    scale = clampScale(Math.min(1, (canvas.clientWidth - 24) / size.width, (canvas.clientHeight - 24) / size.height));
+    whole = all;
+    const inside = Math.min(1, (canvas.clientWidth - 24) / size.width, (canvas.clientHeight - 24) / size.height);
+    scale = clampScale(whole ? inside : Math.max(READABLE_SCALE, inside));
     x = Math.max(12, (canvas.clientWidth - size.width * scale) / 2);
     y = Math.max(12, (canvas.clientHeight - size.height * scale) / 2);
     fitted = true;
@@ -253,7 +305,7 @@ function setupDiagram(view, size) {
   view.querySelector('.tools').addEventListener('click', event => {
     const action = event.target.closest('button')?.dataset.zoom;
     diagram.classList.add('easing');
-    if (action === 'fit') fit();
+    if (action === 'fit') fit(true);
     else if (action === 'actual') zoom(1);
     else if (action === 'in') zoom(scale * 1.25);
     else if (action === 'out') zoom(scale * 0.8);
@@ -289,7 +341,7 @@ function setupDiagram(view, size) {
   });
   canvas.addEventListener('keydown', event => {
     const actions = {ArrowLeft:() => pan(40, 0), ArrowRight:() => pan(-40, 0), ArrowUp:() => pan(0, 40), ArrowDown:() => pan(0, -40),
-      '+':() => zoom(scale * 1.25), '=':() => zoom(scale * 1.25), '-':() => zoom(scale * 0.8), '0':fit, '1':() => zoom(1)};
+      '+':() => zoom(scale * 1.25), '=':() => zoom(scale * 1.25), '-':() => zoom(scale * 0.8), '0':() => fit(true), '1':() => zoom(1)};
     if (!Object.hasOwn(actions, event.key)) return;
     event.preventDefault();
     diagram.classList.add('easing');

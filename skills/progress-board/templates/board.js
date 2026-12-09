@@ -442,7 +442,7 @@ function overview() {
   counts.blocked += blockedGates;
   const shown = Object.entries(statuses).filter(([key]) => counts[key]);
   const streams = state.batches.length;
-  $('#overview-caption').textContent = streams ? `· ${plural(streams,'workstream')}${tasks.length ? ` · ${counts.done} of ${tasks.length} tasks complete` : ''}` : '';
+  $('#overview-caption').textContent = streams && tasks.length ? `${counts.done} of ${tasks.length} tasks complete` : '';
   $('#workstreams-note').textContent = streams ? 'Each workstream is one deliverable. Select one for its story, stages and tasks.' : '';
   $('#overview').innerHTML = shown.length ? `<div class="tally" role="img" aria-label="${esc(shown.map(([key,{label}]) => `${counts[key]} ${label.toLowerCase()}`).join(', '))}">
       ${shown.map(([key,{color}]) => `<span style="flex:${counts[key]};background:${color}"></span>`).join('')}</div>
@@ -453,13 +453,13 @@ function overview() {
 function progressWheel(waiting) {
   if (!state.batches.length) return '';
   const {percent,done,total} = boardModel.overallProgress(state,inventory);
-  const length = 2 * Math.PI * 45;
+  const length = 2 * Math.PI * 46;
   // Butt caps and a minimum gap keep "almost done" visibly open at the top of the ring.
   const arc = percent === 100 ? length : Math.min(length - 2.4,length * percent / 100);
   const text = `${percent}% built. Average progress across ${plural(total,'workstream')}; ${done} finished. It reads 100% only when every stage of every workstream and every rollout step is done.`;
   const attention = `${plural(waiting,'item')} waiting on you. Press W to answer.`;
   return `<div class="wheel${percent === 100 ? ' done' : ''}" title="${esc(text)}">
-    <svg viewBox="0 0 100 100" role="img" aria-label="${esc(text)}"><circle class="wheel-track" cx="50" cy="50" r="45"/><circle class="wheel-arc" cx="50" cy="50" r="45" stroke-dasharray="${arc.toFixed(2)} ${length.toFixed(2)}"/></svg>
+    <svg viewBox="0 0 100 100" role="img" aria-label="${esc(text)}"><circle class="wheel-track" cx="50" cy="50" r="46"/><circle class="wheel-arc" cx="50" cy="50" r="46" stroke-dasharray="${arc.toFixed(2)} ${length.toFixed(2)}"/></svg>
     <span class="wheel-value" aria-hidden="true"><strong>${percent}<small>%</small></strong><span>Built</span></span>
     ${waiting ? `<button type="button" class="wheel-attention" id="wheel-attention" title="${attention}" aria-label="${attention}">!</button>` : ''}
   </div>`;
@@ -555,7 +555,7 @@ function brief() {
       <section class="brief-col brief-you" id="waiting-on-you" tabindex="-1" aria-labelledby="waiting-on-you-title"><h3 id="waiting-on-you-title">Waiting on you <span class="count">${onYou.length}</span></h3>${briefItems(onYou,'Nothing is waiting on you.')}</section>
     </div>`;
   const sync = liveSyncLabel();
-  const foot = `<footer class="brief-foot">${stamp}${saved}<span class="chip" id="brief-live-sync"${sync.text ? '' : ' hidden'}${sync.title ? ` title="${esc(sync.title)}"` : ''}>${sync.html}</span>${facts ? `<span class="brief-proof">${facts}</span>` : ''}</footer>`;
+  const foot = `<footer class="brief-foot">${stamp}${saved}<span class="chip${sync.tone ? ' ' + sync.tone : ''}" id="brief-live-sync"${sync.text ? '' : ' hidden'}${sync.title ? ` title="${esc(sync.title)}"` : ''}>${sync.html}</span>${facts ? `<span class="brief-proof">${facts}</span>` : ''}</footer>`;
   panel.innerHTML = `<div class="brief-top">${progressWheel(onYou.length)}${main}${briefAlerts(attention)}${columns}${foot}</div>`;
   briefSig = attentionSig();
 }
@@ -676,6 +676,13 @@ function graph() {
       <text x="${x+width-inset}" y="${y+37}" text-anchor="end">${progress}%</text>
     </a>`;
   }).join('')}</svg>`;
+  // A name wider than its box is tightened to fit instead of spilling over the edge.
+  const room = width - 32;
+  for (const label of $('#graph').querySelectorAll('.label')) {
+    if (label.getComputedTextLength() <= room) continue;
+    label.setAttribute('textLength',room);
+    label.setAttribute('lengthAdjust','spacingAndGlyphs');
+  }
   renderDagDetail();
 }
 function renderDagDetail() {
@@ -1162,7 +1169,7 @@ const clockTime = value => Number.isFinite(Date.parse(value)) && boardModel ? bo
 const liveSourceNames = {release:'the production release', pulls:'GitHub', leases:'file leases', threads:'T3 workers'};
 // One honest line about the live sources: how long ago they were read and which, if any, could not be.
 function liveSyncLabel() {
-  const none = {text:'', html:'', title:''};
+  const none = {text:'', html:'', title:'', tone:''};
   if (!liveSync?.enabled || !boardModel) return none;
   const sources = Object.keys(liveSourceNames).filter(key => liveSync[key]);
   const checking = sources.filter(key => liveSync[key].pending);
@@ -1172,10 +1179,10 @@ function liveSyncLabel() {
   const names = keys => keys.map(key => liveSourceNames[key]).join(', ');
   if (!Number.isFinite(at)) {
     const text = checking.length ? 'Checking live sources…' : trouble.length ? 'Live sources unavailable' : '';
-    return text ? {text, html:esc(text), title:trouble.length ? `Could not read ${names(trouble)}.` : ''} : none;
+    return text ? {text, html:esc(text), title:trouble.length ? `Could not read ${names(trouble)}.` : '', tone:trouble.length ? 'warn' : ''} : none;
   }
   const lead = trouble.length ? `Live sync missing ${trouble.length === 1 ? liveSourceNames[trouble[0]] : plural(trouble.length,'source')}` : 'Live synced';
-  return {text:`${lead} · ${boardModel.formatAge(at)}`, html:`${esc(lead)} · ${ageTag(at)}`,
+  return {text:`${lead} · ${boardModel.formatAge(at)}`, html:`${esc(lead)} · ${ageTag(at)}`, tone:trouble.length ? 'warn' : 'ok',
     title:trouble.length ? `Could not read ${names(trouble)} on the last check. Everything else is current.` : `Read ${names(sources)}.`};
 }
 function deploymentBadge(deployment) {
@@ -1204,6 +1211,7 @@ function renderLiveSync() {
   const label = liveSyncLabel();
   if (stamp) {
     stamp.innerHTML = label.html;
+    stamp.className = label.tone ? `chip ${label.tone}` : 'chip';
     stamp.title = label.title;
     stamp.hidden = !label.text;
   }
@@ -2025,7 +2033,9 @@ document.addEventListener('click', event => {
 historyDialog.addEventListener('click', event => { if (event.target === historyDialog) historyDialog.close(); });
 
 /* Live subtabs: one screen of primary information, the rest one click away. */
-const liveTabsDef = [['workstreams','Workstreams'],['deps','Dependencies'],['bugs','Bugs Caught'],['rollout','Rollout & History']];
+const liveTabsDef = [['workstreams','Workstreams'],['deps','Dependencies'],['bugs','Bugs Caught','Bugs'],['rollout','Rollout & History','Rollout']];
+// A narrow window shows only the first word of a long label; the rest stays in the markup.
+const tabLabel = (label, short) => short ? `<span>${esc(short)}<span class="tab-extra">${esc(label.slice(short.length))}</span></span>` : esc(label);
 function liveTabAvailable(key) {
   if (key === 'workstreams') return Boolean(state?.batches?.length);
   if (key === 'deps') return Boolean(state?.config?.dag?.nodes?.length);
@@ -2049,9 +2059,9 @@ function renderLiveTabs() {
   const nav = $('#live-tabs');
   withPreservedFocus(() => {
     nav.hidden = !available.length;
-    nav.innerHTML = available.map(([key,label]) => {
+    nav.innerHTML = available.map(([key,label,short]) => {
       const count = liveTabCount(key);
-      return `<button type="button" role="tab" id="live-tab-${key}" data-live-tab="${key}" aria-controls="live-pane-${key}" aria-selected="${key === tab}" tabindex="${key === tab ? 0 : -1}">${label}${count ? `<span class="count">${count}</span>` : ''}</button>`;
+      return `<button type="button" role="tab" id="live-tab-${key}" data-live-tab="${key}" aria-controls="live-pane-${key}" aria-selected="${key === tab}" tabindex="${key === tab ? 0 : -1}">${tabLabel(label,short)}${count ? `<span class="count">${count}</span>` : ''}</button>`;
     }).join('');
   });
   for (const [key] of liveTabsDef) $('#live-pane-' + key).hidden = key !== tab;
@@ -2657,20 +2667,22 @@ function responderHtml(card) {
   const undelivered = card.receipt && !card.receipt.delivered && status?.kind !== 'busy';
   const savedTitle = !card.receipt ? '' : card.receipt.delivered ? `Delivered ${stampText(card.receipt.delivered_at ?? card.receipt.saved_at)}`
     : `Saved ${stampText(card.receipt.saved_at)}, but the coordinator did not get it. ${card.receipt.delivery_error ?? ''}`.trim();
-  const kind = `Decision${card.item.url && webUrl(card.item.url) ? ` <span class="sub">· ${dashboardLink(card.item.url,'GitHub ↗','link-btn')}</span>` : ''}`;
-  return `<li class="responder${status?.kind === 'ok' ? ' sent' : ''}" data-responder="${esc(card.key)}">
-    <div class="responder-kind">${kind}${saved ? `<span class="chip owner-saved${undelivered ? ' undelivered' : ''}" title="${esc(savedTitle)}">${saved}</span>` : ''}</div>
-    <h3>${esc(card.title)}</h3>${card.body ? `<p>${esc(card.body)}</p>` : ''}
-    ${card.options.length ? `<div class="responder-options" role="group" aria-label="Quick answers">${card.options.map((option, index) =>
-      `<button type="button" class="choice" data-pick="${esc(option.label)}" aria-pressed="${draft.pick === option.label}"${index < 9 ? ` aria-keyshortcuts="${index + 1}"` : ''}>${index < 9 ? `<span class="kbd" aria-hidden="true">${index + 1}</span>` : ''}${esc(option.label)}${option.recommended ? '<span class="rec">Recommended</span>' : ''}</button>`).join('')}</div>` : ''}
+  const kind = `Decision${card.item.url && webUrl(card.item.url) ? ` <span class="sub">${dashboardLink(card.item.url,'GitHub ↗','link-btn')}</span>` : ''}`;
+  const keys = card.options.length ? `<span class="kbd">1</span>${card.options.length > 1 ? `–<span class="kbd">${Math.min(card.options.length,9)}</span>` : ''} pick · ` : '';
+  return `<li class="responder${status?.kind === 'ok' ? ' sent' : ''}" data-responder="${esc(card.key)}"><div class="responder-body">
+    <div class="responder-ask"><div class="responder-kind">${kind}${saved ? `<span class="chip owner-saved${undelivered ? ' undelivered' : ''}" title="${esc(savedTitle)}">${saved}</span>` : ''}</div>
+    <h3>${esc(card.title)}</h3>${card.body ? `<p>${esc(card.body)}</p>` : ''}</div>
+    <div class="responder-answer">${card.options.length ? `<div class="responder-options" role="group" aria-label="Quick answers">${card.options.map((option, index) =>
+      `<button type="button" class="choice" data-pick="${esc(option.label)}" aria-pressed="${draft.pick === option.label}"${index < 9 ? ` aria-keyshortcuts="${index + 1}"` : ''}><span class="kbd" aria-hidden="true">${index < 9 ? index + 1 : '·'}</span><span class="choice-label">${esc(option.label)}</span>${option.recommended ? '<span class="rec">Recommended</span>' : ''}</button>`).join('')}</div>` : ''}
     <form class="responder-form" data-responder-form="${esc(card.key)}">
       <label class="sr" for="resp-in-${k}">Your reply</label>
       <input class="responder-input" id="resp-in-${k}" maxlength="4000" autocomplete="off" placeholder="${card.options.length ? 'Add a note (optional)…' : 'Type your answer…'}" value="${esc(draft.text ?? '')}">
       <button type="submit" class="btn-primary" id="resp-send-${k}"${status?.kind === 'busy' ? ' disabled' : ''}>${status?.kind === 'busy' ? 'Sending…' : 'Send answer'}</button>
     </form>
     <div class="responder-foot"><button type="button" class="link-btn owner-card" id="${esc(ownerButtonId(card.item.id))}" data-owner-index="${card.index}" aria-haspopup="dialog">Details &amp; facts</button>
-      <span class="responder-status ${status?.kind ?? ''}" role="status">${esc(status?.text ?? '')}</span>${undelivered ? `<button type="button" class="link-btn" data-resend-reply="${esc(card.key)}" title="${esc(savedTitle)}">Send again</button>` : ''}${status?.copy || undelivered ? `<button type="button" class="link-btn" data-copy-reply="${esc(card.key)}">Copy reply</button>` : ''}</div>
-  </li>`;
+      <span class="responder-status ${status?.kind ?? ''}" role="status">${esc(status?.text ?? '')}</span>${undelivered ? `<button type="button" class="link-btn" data-resend-reply="${esc(card.key)}" title="${esc(savedTitle)}">Send again</button>` : ''}${status?.copy || undelivered ? `<button type="button" class="link-btn" data-copy-reply="${esc(card.key)}">Copy reply</button>` : ''}
+      <span class="responder-keys" aria-hidden="true">${keys}<span class="kbd">${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'}</span><span class="kbd">↵</span> send</span></div></div>
+  </div></li>`;
 }
 function withPreservedFocus(update) {
   const active = document.activeElement;
@@ -2843,13 +2855,18 @@ window.addEventListener('message', event => {
 const palette = $('#palette'), paletteQuery = $('#palette-query');
 let paletteItems = [], paletteIndex = 0;
 if (!/Mac|iPhone|iPad/.test(navigator.platform)) $('#palette-kbd').textContent = 'Ctrl K';
+const paletteGlyph = path => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
+const paletteGlyphs = {
+  view:paletteGlyph('<rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M2 6h12"/>'),
+  term:paletteGlyph('<path d="M3 3.2h4.2A1.8 1.8 0 0 1 9 5v8a1.6 1.6 0 0 0-1.6-1.4H3zM13 3.2H9.8A.8.8 0 0 0 9 4"/><path d="M9 13a1.6 1.6 0 0 1 1.6-1.4H13V3.2"/>'),
+};
 function paletteSource(query) {
   const views = [['Live','overview'],['Blueprint','blueprints'],['Batches','batches'],['Fleet & CI','fleet'],['Timeline','timeline'],['How it works','how-it-works'],['Glossary','glossary']]
-    .filter(([,leaf]) => leafAvailable(leaf)).map(([title,leaf]) => ({group:'Views', title, sub:'Switch view', act:() => selectTab(leaf)}));
-  const liveViews = liveTabsDef.filter(([key]) => liveTabAvailable(key)).map(([key,label]) => ({group:'Views', title:`Live › ${label}`, sub:'Switch Live section', act:() => { selectTab('overview'); selectLiveTab(key); }}));
-  const batches = (state?.batches ?? []).map(batch => ({group:'Workstreams', title:batch.name, sub:`${batchLabel(batch)} · ${statusInfo(batchState(batch)).label}`, act:() => selectBatch(batchId(batch),true)}));
-  const decisions = ownerDecisions.map(item => ({group:'Decisions', title:item.title, sub:'Needs your answer', act:() => showOwnerDecision(item)}));
-  const terms = query ? (inventory?.glossary ?? []).flatMap(({category,entries}) => entries.map(entry => ({group:'Glossary', title:entry.term, sub:entry.definition,
+    .filter(([,leaf]) => leafAvailable(leaf)).map(([title,leaf]) => ({group:'Views', title, sub:'Switch view', glyph:paletteGlyphs.view, act:() => selectTab(leaf)}));
+  const liveViews = liveTabsDef.filter(([key]) => liveTabAvailable(key)).map(([key,label]) => ({group:'Views', title:`Live › ${label}`, sub:'Switch Live section', glyph:paletteGlyphs.view, act:() => { selectTab('overview'); selectLiveTab(key); }}));
+  const batches = (state?.batches ?? []).map(batch => ({group:'Workstreams', title:batch.name, sub:`${batchLabel(batch)} · ${statusInfo(batchState(batch)).label}`, glyph:icon(batchState(batch),true,15), act:() => selectBatch(batchId(batch),true)}));
+  const decisions = ownerDecisions.map(item => ({group:'Decisions', title:item.title, sub:'Needs your answer', glyph:'<i></i>', act:() => showOwnerDecision(item)}));
+  const terms = query ? (inventory?.glossary ?? []).flatMap(({category,entries}) => entries.map(entry => ({group:'Glossary', title:entry.term, sub:entry.definition, glyph:paletteGlyphs.term,
     act:() => { glossarySearch.value = entry.term; view.glossaryCategory = 'All'; selectTab('glossary'); renderGlossary(); }}))) : [];
   return [...decisions, ...views, ...liveViews, ...batches, ...terms];
 }
@@ -2868,7 +2885,7 @@ function renderPalette() {
   $('#palette-list').innerHTML = paletteItems.map((item, index) => {
     const header = item.group !== lastGroup ? `<li class="palette-group" role="presentation">${esc(item.group)}</li>` : '';
     lastGroup = item.group;
-    return `${header}<li class="palette-item" role="option" id="pal-${index}" data-pal="${index}" aria-selected="${index === paletteIndex}"><span><strong>${esc(item.title)}</strong><small>${esc(item.sub)}</small></span><span class="kbd" aria-hidden="true">↵</span></li>`;
+    return `${header}<li class="palette-item" role="option" id="pal-${index}" data-pal="${index}" aria-selected="${index === paletteIndex}"><span class="palette-glyph" aria-hidden="true">${item.glyph}</span><span><strong>${esc(item.title)}</strong><small>${esc(item.sub)}</small></span><span class="kbd" aria-hidden="true">↵</span></li>`;
   }).join('') || '<li class="palette-group" role="presentation">No matches</li>';
   paletteQuery.setAttribute('aria-activedescendant', paletteItems.length ? 'pal-' + paletteIndex : '');
 }
