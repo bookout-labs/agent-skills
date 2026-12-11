@@ -1180,6 +1180,11 @@ const server = createServer(async (req, res) => {
   }
   try {
     const body = await dashboardBody(req, path, join(root, route[0]));
+    if (path === '/' && req.method === 'GET'
+      && /text\/html/i.test(req.headers.accept ?? '')
+      && /Mozilla\/|AppleWebKit\//i.test(req.headers['user-agent'] ?? '')) {
+      writeFile(join(root, '.last-viewed.json'), `${JSON.stringify({ opened_at: new Date().toISOString(), port })}\n`).catch(() => {});
+    }
     res.writeHead(200, { 'Content-Type': route[1], 'Cache-Control': 'no-store',
       ...(path === '/' ? { 'Content-Security-Policy': pagePolicy(body) } : {}) });
     res.end(req.method === 'HEAD' ? undefined : body);

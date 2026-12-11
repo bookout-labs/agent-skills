@@ -80,6 +80,9 @@ export function checkProof(file: string, { repo }: { repo?: string } = {}): Repo
     if (sha && receiptField(receipt, 'drawing') !== sha.slice(0, 12)) {
       report.fail('proof', 'gate1_receipt was not taken from the approved commit: rerun `check-gate1 --at <approved commit>`');
     }
+    if (!isBlank(proof.get('board')) && !receiptField(receipt, 'board')) {
+      report.fail('proof', 'gate1_receipt does not show board=<port>: rerun `check-gate1 --at <approved commit> --board <board-dir>` after opening the board in preview');
+    }
   }
   if (!sha) return finish();
 

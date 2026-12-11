@@ -2,6 +2,8 @@
 // collide, and fit for the owner to approve? One report, one receipt line.
 
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { checkBlueprint } from './blueprint.ts';
 import { git, openDrawing, resolveCommit, uncommitted } from './git.ts';
 import type { Drawing } from './git.ts';
@@ -36,6 +38,8 @@ export interface Gate1Options {
   /** Checkouts for probe rows of other repositories, by repo label. */
   repos?: Map<string, string>;
   markersFile?: string;
+  /** Progress Board directory to verify mounted blueprint, decision card, and drawer open proof. */
+  board?: string;
 }
 
 /** Step IDs a drawing defines: `XX-1` at the start of a heading, a table row or a list entry in flows.md. */
@@ -112,7 +116,70 @@ export function checkProbes(drawing: Drawing, report: Report, { base, repos }: {
   return { probes: parsed.rows.length, controls: controls.length - missed.length, pinned: results[0]?.commit ?? null };
 }
 
-export function checkGate1(dir: string, { at, base: baseOption, repos: repoOptions = new Map(), markersFile }: Gate1Options = {}): Report<Gate1Facts> {
+function checkBoard(drawing: Drawing, boardDir: string, report: Report): number | null {
+  const dir = resolve(boardDir);
+  const configPath = join(dir, 'config.json');
+  const statePath = join(dir, 'state.json');
+  if (!existsSync(configPath)) {
+    report.fail('board', `no config.json in Progress Board ${dir}`);
+    return null;
+  }
+  let config: { port?: unknown; blueprints?: { slug?: string; dir?: string }[] };
+  try {
+    config = JSON.parse(readFileSync(configPath, 'utf8'));
+  } catch {
+    report.fail('board', `config.json in ${dir} is not valid JSON`);
+    return null;
+  }
+  const port = typeof config.port === 'number' && Number.isInteger(config.port) && config.port > 0 ? config.port : null;
+  if (!port) report.fail('board', `config.json in ${dir} has no valid port`);
+
+  const expectedIndex = drawing.bytes('index.html');
+  const mounts = Array.isArray(config.blueprints) ? config.blueprints : [];
+  const matchedMount = mounts.find((mount) => {
+    if (!mount?.dir || !expectedIndex) return false;
+    const mountedIndex = join(dir, mount.dir, 'index.html');
+    return existsSync(mountedIndex) && readFileSync(mountedIndex).equals(expectedIndex);
+  });
+  if (!matchedMount) {
+    report.fail('board', `no blueprint in ${dir}/config.json matches this drawing's index.html; mount the drawing in the Progress Board`);
+  }
+
+  if (!existsSync(statePath)) {
+    report.fail('board', `no state.json in Progress Board ${dir}`);
+  } else {
+    try {
+      const state = JSON.parse(readFileSync(statePath, 'utf8')) as { needs_owner?: unknown[] };
+      if (!Array.isArray(state.needs_owner) || state.needs_owner.length === 0) {
+        report.fail('board', `Progress Board ${dir} has no needs_owner decision card for the Gate 1 stop`);
+      }
+    } catch {
+      report.fail('board', `state.json in ${dir} is not valid JSON`);
+    }
+  }
+
+  const viewedPath = join(dir, '.last-viewed.json');
+  let viewedOk = false;
+  if (existsSync(viewedPath)) {
+    try {
+      const viewed = JSON.parse(readFileSync(viewedPath, 'utf8')) as { opened_at?: unknown };
+      viewedOk = typeof viewed.opened_at === 'string' && !Number.isNaN(Date.parse(viewed.opened_at));
+    } catch {
+      viewedOk = false;
+    }
+  }
+  if (!viewedOk) {
+    const targetPort = port ?? 4718;
+    report.fail('board', `Progress Board at http://127.0.0.1:${targetPort}/ has not been opened in preview yet — call preview_open(target: { kind: "environment-port", port: ${targetPort} }, open: true) first`);
+  }
+
+  if (port && matchedMount && viewedOk && !report.fails.some((entry) => entry.area === 'board')) {
+    report.ok('board', `Progress Board on port ${port} mounts "${matchedMount.slug ?? matchedMount.dir}", holds a Gate 1 decision card, and was opened in preview`);
+  }
+  return port;
+}
+
+export function checkGate1(dir: string, { at, base: baseOption, repos: repoOptions = new Map(), markersFile, board }: Gate1Options = {}): Report<Gate1Facts> {
   const drawing = openDrawing(dir, at);
   const { root } = drawing;
   const report = new Report<Gate1Facts>('check-gate1', drawing.label, {
@@ -136,6 +203,7 @@ export function checkGate1(dir: string, { at, base: baseOption, repos: repoOptio
 
   checkBlueprint(drawing, report, steps.prefixes);
   checkPrivacy(drawing, report, readMarkers(markersFile));
+  const boardPort = board ? checkBoard(drawing, board, report) : null;
 
   const dirty = uncommitted(drawing);
   if (dirty.length) report.note('commit', `${plural(dirty.length, 'file')} not yet committed; commit, then rerun with --at <commit> to check what the builders will read`);
@@ -151,7 +219,7 @@ export function checkGate1(dir: string, { at, base: baseOption, repos: repoOptio
   facts.lanes = plan?.lanes ?? 0;
   facts.open_questions = tableRows(drawing.text('questions.md') ?? '').filter((row) => row.cells.some((cell) => /^\**open\b/i.test(cell))).length;
   facts.prose_kb = Math.round(PROSE.reduce((total, name) => total + (drawing.bytes(name)?.length ?? 0), 0) / 1024);
-  facts.receipt = `GATE1 ${report.passed ? 'PASS' : 'FAIL'} drawing=${drawing.at?.slice(0, 12) ?? 'working tree'} base=${(facts.base ?? 'none').slice(0, 12)} probes=${facts.probes} controls=${facts.controls} slices=${facts.slices} lanes=${facts.lanes} open_questions=${facts.open_questions} tree=${facts.tree}`;
+  facts.receipt = `GATE1 ${report.passed ? 'PASS' : 'FAIL'} drawing=${drawing.at?.slice(0, 12) ?? 'working tree'} base=${(facts.base ?? 'none').slice(0, 12)} probes=${facts.probes} controls=${facts.controls} slices=${facts.slices} lanes=${facts.lanes} open_questions=${facts.open_questions} tree=${facts.tree}${boardPort ? ` board=${boardPort}` : ''}`;
   return report;
 }
 

@@ -214,7 +214,12 @@ async function main() {
       healthy: ownsPort(port, state.pid) && await healthy(healthUrl) }));
     return;
   }
-  const report = status => console.log(JSON.stringify({ ok: true, status, ...summary }));
+  const report = status => console.log(JSON.stringify({
+    ok: true,
+    status,
+    ...summary,
+    ...(status !== 'stopped' ? { next: `Call preview_open(target: { kind: "environment-port", port: ${port} }, open: true) so the owner sees the board in their drawer.` } : {}),
+  }));
   const installed = installedPlist(plist);
   const matches = installed?.equals(Buffer.from(desired));
   if (installed && !matches) {

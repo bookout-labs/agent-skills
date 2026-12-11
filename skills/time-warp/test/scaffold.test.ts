@@ -129,13 +129,14 @@ describe('each brief template passes its own checker once filled', () => {
   test('slice-spec.md passes check-proof', () => {
     const drawing = repo.drawing();
     const approved = repo.commit('approved');
-    const receipt = checkGate1(drawing.path, { at: approved }).facts.receipt;
+    const receipt = `${checkGate1(drawing.path, { at: approved }).facts.receipt} board=4728`;
     const file = join(repo.root, 'slice.md');
     writeFileSync(file, fill(template('slice-spec.md'), {
       'drawing folder, relative to the checkout': drawing.dir,
       '40-hex commit the owner approved': approved,
       'yes, with the reference': 'yes, same message',
-      'the GATE1 PASS line from check-gate1 --at the approved commit': receipt,
+      'Progress Board directory, or omit if headless': '/tmp/example-board',
+      'the GATE1 PASS line from check-gate1 --at the approved commit --board <board-dir>': receipt,
     }));
     assert.deepEqual(unfilled(readFileSync(file, 'utf8')), []);
     const report = checkProof(file, { repo: repo.root });
@@ -147,7 +148,7 @@ describe('each brief template passes its own checker once filled', () => {
     const file = join(repo.root, 'slice-unfilled.md');
     writeFileSync(file, template('slice-spec.md'));
     const report = checkProof(file, { repo: repo.root });
-    assertFail(report, 'brief', /9 unfilled template slots in the brief/);
+    assertFail(report, 'brief', /10 unfilled template slots in the brief/);
     assert.equal(report.facts.receipt, 'BLOCKED: Gate 1 unverified');
   });
 

@@ -6,7 +6,8 @@
 - approved_drawing_sha: {{fill: 40-hex commit the owner approved}}
 - human_approval_ref: {{fill: the owner's words, with where and when}}
 - keep_or_drop_approved: {{fill: yes, with the reference}}
-- gate1_receipt: {{fill: the GATE1 PASS line from check-gate1 --at the approved commit}}
+- board: {{fill: Progress Board directory, or omit if headless}}
+- gate1_receipt: {{fill: the GATE1 PASS line from check-gate1 --at the approved commit --board <board-dir>}}
 
 Before any edit, run `tw check-proof <this file>`, where `tw` is the command the shared worker brief gives. If it does not exit 0, change nothing and report its last line: `BLOCKED: Gate 1 unverified`.
 

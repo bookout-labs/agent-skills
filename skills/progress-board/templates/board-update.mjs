@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   chmodSync, closeSync, existsSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
@@ -723,6 +723,14 @@ function boardStatus(state, config, guide, live, file) {
     }
   }
   if (unsaved.length) advice.push({ title: 'GitHub and T3 are ahead of the saved board', detail: unsaved.join('; '), fix: 'sync' });
+  const boardDir = dirname(file);
+  if (config.mode === 'time-warp' && existsSync(join(boardDir, 'server.mjs')) && !existsSync(join(boardDir, '.last-viewed.json'))) {
+    const port = config.port ?? 4718;
+    advice.push({
+      title: 'Board not opened in preview drawer yet',
+      detail: `No browser view recorded yet. Call preview_open(target: { kind: "environment-port", port: ${port} }, open: true) so the owner can see it.`,
+    });
+  }
   const saved = statSync(file).mtimeMs;
   return {
     project: config.projectName ?? 'Progress Board', percent: progress.percent, done: progress.done, total: progress.total,

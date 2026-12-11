@@ -20,9 +20,9 @@ const HELP = `tw <command> [options]
       Scaffold a Gate 1 drawing folder.
   lock <dir>
       Write the probe lock line in current-state.md after the probe table changes.
-  check-gate1 <dir> [--at <commit>] [--base <commit>] [--repo <label>=<checkout>]... [--private-markers <file>]
+  check-gate1 <dir> [--at <commit>] [--base <commit>] [--board <board-dir>] [--repo <label>=<checkout>]... [--private-markers <file>]
       Check the whole drawing folder: pages, base probes and their three negative controls, the build
-      plan's lanes, the owner-facing blueprint, and privacy. --at reads the committed drawing.
+      plan's lanes, the owner-facing blueprint, privacy, and (with --board) the mounted & opened Progress Board. --at reads the committed drawing.
   check-proof <brief.md> [--repo <checkout>]
       Builder's first command. Verify the Gate 1 Proof block and rerun the base projection from the approved commit.
   check-trace <expected-trace.md> [--drawing <dir>] [--run <log.md> [--unaided]]
@@ -39,6 +39,7 @@ const OPTIONS = {
   base: { type: 'string' },
   repo: { type: 'string', multiple: true },
   'private-markers': { type: 'string' },
+  board: { type: 'string' },
   title: { type: 'string' },
   prefix: { type: 'string' },
   drawing: { type: 'string' },
@@ -86,6 +87,7 @@ const COMMANDS: Record<string, [needs: string, run: Command]> = {
     base: flags.base,
     repos: repoMap(flags.repo),
     markersFile: flags['private-markers'] ?? process.env.TIME_WARP_PRIVATE_MARKERS,
+    board: flags.board,
   })],
   'check-proof': ['the brief that holds the Gate 1 Proof', (file, flags) => checkProof(file, { repo: flags.repo?.[0] })],
   'check-trace': ['the expected trace', (file, flags) => checkTrace(file, { drawing: flags.drawing, run: flags.run, unaided: flags.unaided })],

@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { stepIds } from '../scripts/lib/gate1.ts';
 import { lockProblem, parseProbes } from '../scripts/lib/probes.ts';
@@ -260,5 +263,71 @@ describe('privacy', () => {
     const report = gate1(repo.drawing({ files: (files) => { files['verification.md'] += '\nfrom pat@partner-clinic.com to lee@example.test\n'; } }));
     assertPass(report);
     assertNote(report, 'privacy', /email addresses at partner-clinic\.com; made-up records should use example\.test/);
+  });
+});
+
+describe('progress board enforcement (--board)', () => {
+  function makeBoard(drawingIndex: string, overrides: { viewed?: boolean; needsOwner?: boolean; mountMatch?: boolean } = {}): string {
+    const dir = mkdtempSync(join(tmpdir(), 'tw-board-'));
+    mkdirSync(join(dir, 'blueprints', 'feat'), { recursive: true });
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({
+      projectName: 'Example',
+      port: 4728,
+      mode: 'time-warp',
+      blueprints: [{ slug: 'feat', label: 'Feature', dir: 'blueprints/feat' }],
+    }));
+    writeFileSync(join(dir, 'blueprints', 'feat', 'index.html'), overrides.mountMatch === false ? '<html>stale</html>' : drawingIndex);
+    writeFileSync(join(dir, 'state.json'), JSON.stringify({
+      needs_owner: overrides.needsOwner === false ? [] : [{ id: 'gate1', title: 'Approve Gate 1' }],
+    }));
+    if (overrides.viewed !== false) {
+      writeFileSync(join(dir, '.last-viewed.json'), JSON.stringify({ opened_at: '2026-12-11T17:00:00.000Z', port: 4728 }));
+    }
+    return dir;
+  }
+
+  test('passes and appends board=<port> when mounted, holding a decision card, and opened in preview', () => {
+    const drawing = repo.drawing();
+    const board = makeBoard(drawing.files['index.html']!);
+    try {
+      const report = gate1(drawing, { board });
+      assertPass(report);
+      assert.match(report.facts.receipt, /\bboard=4728$/);
+    } finally {
+      rmSync(board, { recursive: true, force: true });
+    }
+  });
+
+  test('fails when the board has not been opened in preview yet', () => {
+    const drawing = repo.drawing();
+    const board = makeBoard(drawing.files['index.html']!, { viewed: false });
+    try {
+      const report = gate1(drawing, { board });
+      assertOnlyFail(report, 'board', /has not been opened in preview yet.*preview_open/);
+    } finally {
+      rmSync(board, { recursive: true, force: true });
+    }
+  });
+
+  test('fails when the mounted blueprint does not match the drawing index.html', () => {
+    const drawing = repo.drawing();
+    const board = makeBoard(drawing.files['index.html']!, { mountMatch: false });
+    try {
+      const report = gate1(drawing, { board });
+      assertOnlyFail(report, 'board', /matches this drawing's index\.html/);
+    } finally {
+      rmSync(board, { recursive: true, force: true });
+    }
+  });
+
+  test('fails when the board has no Gate 1 decision card', () => {
+    const drawing = repo.drawing();
+    const board = makeBoard(drawing.files['index.html']!, { needsOwner: false });
+    try {
+      const report = gate1(drawing, { board });
+      assertOnlyFail(report, 'board', /no needs_owner decision card/);
+    } finally {
+      rmSync(board, { recursive: true, force: true });
+    }
   });
 });
