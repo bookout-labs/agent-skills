@@ -4,6 +4,8 @@ Sixteen reusable skills for coding agents (Claude Code, Codex, Gemini and others
 
 Browse them visually in the offline gallery: [docs/index.html](docs/index.html).
 
+For a project of any kind, start with the [Time Warp field guide](skills/time-warp/README.md). The [offline worksheet](skills/time-warp/project.html) works on its own, without an agent or installation.
+
 ## Quickstart
 
 Requires Node 24 or newer; every script is plain TypeScript that Node runs directly, with no build step.
@@ -59,7 +61,7 @@ A skill may carry `blueprint/`: an offline page that explains how the skill work
 | [progress-board](skills/progress-board/SKILL.md) | A local page that shows in five seconds how far a project is, what is live, what is in flight, what is blocked and what waits on the owner. | planned |
 | [prose-audit](skills/prose-audit/SKILL.md) | Moves enforceable rules out of agent instructions into checks, then runs a blinded test to keep only the writing that earns its place. | planned |
 | [shipped-digest](skills/shipped-digest/SKILL.md) | A one-page summary of what just went live, with before and after pictures and links, readable in about ninety seconds. | planned |
-| [time-warp](skills/time-warp/SKILL.md) | Builds a large plan as one batch from an owner-approved drawing: parallel builders, one whole review, one release, three hard stops. | [blueprint](skills/time-warp/blueprint/index.html) |
+| [time-warp](skills/time-warp/SKILL.md) | Predict the outcome, work backward and rehearse the whole project before committing. Use the [field guide](skills/time-warp/README.md) for decisions, events, creative work and more. | [software blueprint](skills/time-warp/blueprint/index.html) |
 | [walkthrough](skills/walkthrough/SKILL.md) | Turns a screen-and-voice walkthrough recording into build waves that can run side by side and a short decision review. | planned |
 
 ## Checks

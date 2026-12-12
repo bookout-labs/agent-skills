@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// tw: scaffold a Time Warp drawing folder and check each gate. Run `tw help` for the commands.
+// tw: start a project sheet or scaffold a software drawing and check each gate.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -12,13 +12,15 @@ import { withLock } from './lib/probes.ts';
 import { checkProof } from './lib/proof.ts';
 import { Report, UsageError } from './lib/report.ts';
 import { checkFix, checkReview } from './lib/review.ts';
-import { scaffold } from './lib/scaffold.ts';
+import { scaffold, scaffoldProject } from './lib/scaffold.ts';
 import { checkTrace } from './lib/trace.ts';
 
 const HELP = `tw <command> [options]
 
   init <dir> [--title <text>] [--prefix <XX>] [--base <commit>]
       Scaffold a Gate 1 drawing folder.
+  project <file.md> [--title <text>]
+      Create one Time Warp sheet for any project. No Git checkout required.
   lock <dir>
       Write the probe lock line in current-state.md after the probe table changes.
   check-gate1 <dir> [--at <commit>] [--base <commit>] [--board <board-dir>] [--repo <label>=<checkout>]... [--private-markers <file>]
@@ -89,6 +91,7 @@ function lock(dir: string): Report {
 // Each command's one positional argument, named for the usage error, and what it runs.
 const COMMANDS: Record<string, [needs: string, run: Command]> = {
   init: ['a folder for the drawing', (dir, flags) => scaffold(dir, { title: flags.title, prefix: flags.prefix, base: flags.base })],
+  project: ['a file for the project sheet', (file, flags) => scaffoldProject(file, flags.title)],
   lock: ['a drawing folder', lock],
   'check-gate1': ['a drawing folder', (dir, flags) => checkGate1(dir, {
     at: flags.at,
@@ -110,7 +113,7 @@ const COMMANDS: Record<string, [needs: string, run: Command]> = {
 
 // Never silently ignore a constraint, especially a pin or an unaided rerun request.
 const ALLOWED: Record<string, string[]> = {
-  init: ['title', 'prefix', 'base'], lock: [],
+  init: ['title', 'prefix', 'base'], project: ['title'], lock: [],
   'check-gate1': ['at', 'base', 'board', 'repo', 'private-markers'],
   lanes: ['at', 'lane', 'from', 'head'],
   'check-proof': ['repo'],

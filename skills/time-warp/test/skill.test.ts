@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { cli, SKILL } from './helpers.ts';
 
@@ -13,11 +13,13 @@ const files = walk(SKILL);
 const read = (name: string): string => readFileSync(join(SKILL, name), 'utf8');
 const help = cli('help').out;
 const commands = [...help.matchAll(/^ {2}([a-z][a-z0-9-]+) /gm)].map((match) => match[1] ?? '');
-const prose = ['SKILL.md', ...files.filter((name) => name.startsWith('templates/') && name.endsWith('.md'))];
+const prose = files.filter((name) => name.endsWith('.md'));
+const links = (name: string): string[] => [...read(name).matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g)]
+  .map((match) => match[1] ?? '').filter((link) => !/^[a-z]+:/i.test(link));
 
-describe('SKILL.md and the templates', () => {
+describe('Time Warp guides and templates', () => {
   test('name only commands the tool has', () => {
-    assert.deepEqual(commands, ['init', 'lock', 'check-gate1', 'lanes', 'check-proof', 'check-trace', 'check-review', 'check-fix']);
+    assert.deepEqual(commands, ['init', 'project', 'lock', 'check-gate1', 'lanes', 'check-proof', 'check-trace', 'check-review', 'check-fix']);
     for (const name of prose) {
       for (const [, command = ''] of read(name).matchAll(/`tw ([a-z][a-z0-9-]*)/g)) assert.ok(commands.includes(command) || command === 'help', `${name} names \`tw ${command}\``);
     }
@@ -37,11 +39,18 @@ describe('SKILL.md and the templates', () => {
     for (const command of commands) assert.ok(skill.includes(`tw ${command}`), command);
   });
 
-  test('SKILL.md links only to files that exist, and to every brief template', () => {
-    const links = [...read('SKILL.md').matchAll(/\]\(([^)#]+)\)/g)].map((match) => match[1] ?? '');
-    for (const link of links) assert.ok(existsSync(join(SKILL, link)), link);
+  test('relative links resolve from each document', () => {
+    for (const name of prose) {
+      for (const link of links(name)) assert.ok(existsSync(join(SKILL, dirname(name), link)), `${name} → ${link}`);
+    }
+  });
+
+  test('both paths and every brief are reachable from the skill', () => {
+    const linked = links('SKILL.md');
     const briefs = files.filter((name) => /^templates\/[^/]+\.md$/.test(name));
-    assert.deepEqual(briefs.filter((name) => !links.includes(name)), []);
+    for (const target of ['README.md', 'project.html', 'references/project-examples.md', 'software.md', ...briefs]) {
+      assert.ok(linked.includes(target), target);
+    }
   });
 
   test('SKILL.md stays short enough to scan', () => {

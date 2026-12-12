@@ -2,12 +2,33 @@
 // `{{fill: …}}` marker, and check-gate1 fails until none is left.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultBranchHead, nearestDirectory, realPath, repoRoot, resolveCommit } from './git.ts';
 import { Report, UsageError } from './report.ts';
 
 const TEMPLATES = fileURLToPath(new URL('../../templates/drawing/', import.meta.url));
+
+/** A standalone sheet. Creating one never inspects or changes a Git repository's settings. */
+export function scaffoldProject(file: string, title = 'Time Warp project'): Report {
+  if (!title.trim() || /[\r\n]/.test(title)) throw new UsageError('--title needs one nonblank line.');
+  const target = resolve(file);
+  const template = readFileSync(new URL('../../templates/project.md', import.meta.url), 'utf8');
+  const body = template.replace(/^# Time Warp project/, () => `# ${title}`);
+  try {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, body, { flag: 'wx' });
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+      throw new UsageError(`${file} already exists. Choose a new sheet name.`);
+    }
+    throw new UsageError(`Cannot write ${file}. ${error instanceof Error ? error.message : error}`);
+  }
+  const report = new Report('project', file, { file: target, title });
+  report.ok('file', `wrote one project sheet at ${target}`);
+  report.ok('next', 'Describe the finished outcome and who can approve it. Predict what you should see before rehearsing.');
+  return report;
+}
 
 const walk = (folder: string, prefix = ''): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (
   entry.isDirectory() ? walk(join(folder, entry.name), `${prefix}${entry.name}/`) : [`${prefix}${entry.name}`]

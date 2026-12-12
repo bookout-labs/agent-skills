@@ -2,11 +2,11 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import type { Item } from '../scripts/lib/report.ts';
-import { cli, currentState, makeRepo, SKILL } from './helpers.ts';
+import { cli, currentState, makeRepo, SKILL, tempDir, template } from './helpers.ts';
 import type { DrawingFixture, Repo } from './helpers.ts';
 
 let repo: Repo;
@@ -19,7 +19,7 @@ before(() => {
 });
 after(() => repo.remove());
 
-const COMMANDS = ['init', 'lock', 'check-gate1', 'lanes', 'check-proof', 'check-trace', 'check-review', 'check-fix'];
+const COMMANDS = ['init', 'project', 'lock', 'check-gate1', 'lanes', 'check-proof', 'check-trace', 'check-review', 'check-fix'];
 
 describe('usage', () => {
   test('help lists every command and exits 0', () => {
@@ -43,7 +43,7 @@ describe('usage', () => {
   });
 
   test('a missing argument exits 2 and says what to name', () => {
-    const wanted: Record<string, RegExp> = { init: /Name a folder for the drawing/, lock: /Name a drawing folder/, 'check-gate1': /Name a drawing folder/, lanes: /Name a drawing folder/, 'check-proof': /Name the brief/, 'check-trace': /Name the expected trace/, 'check-review': /Name the review/, 'check-fix': /Name the fix brief/ };
+    const wanted: Record<string, RegExp> = { init: /Name a folder for the drawing/, project: /Name a file for the project sheet/, lock: /Name a drawing folder/, 'check-gate1': /Name a drawing folder/, lanes: /Name a drawing folder/, 'check-proof': /Name the brief/, 'check-trace': /Name the expected trace/, 'check-review': /Name the review/, 'check-fix': /Name the fix brief/ };
     for (const command of COMMANDS) {
       const { code, err } = cli(command);
       assert.equal(code, 2, command);
@@ -70,6 +70,44 @@ describe('usage', () => {
     const { code, err } = cli('check-gate1', good.path, '--repo', 'just-a-path');
     assert.equal(code, 2);
     assert.match(err, /--repo takes <label>=<checkout>/);
+  });
+});
+
+describe('project', () => {
+  test('creates just the sheet in new folders outside Git, with the supplied title and JSON output', (t) => {
+    const root = tempDir();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const dir = join(root, 'Field notes', '2026');
+    const file = join(dir, '7.md');
+    const title = 'Café $& Co. — 10 a.m. opening';
+    const result = spawnSync(process.execPath, [join(SKILL, 'scripts/tw.ts'), 'project', 'Field notes/2026/7.md', '--title', title, '--json'], {
+      cwd: root, env: { ...process.env, PATH: '' }, encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.deepEqual([report.command, report.passed, report.facts], ['project', true, { file, title }]);
+    assert.deepEqual(readdirSync(dir), ['7.md']);
+    assert.equal(readFileSync(file, 'utf8'), '# ' + title + template('project.md').slice('# Time Warp project'.length));
+  });
+
+  test('keeps the default sheet intact in a checkout and never overwrites later edits', () => {
+    const file = join(repo.root, 'project.md');
+    const result = cli('project', file);
+    assert.equal(result.code, 0);
+    assert.match(result.out, /Describe the finished outcome/);
+    assert.equal(readFileSync(file, 'utf8'), template('project.md'));
+    writeFileSync(file, 'Already filled in');
+    const again = cli('project', file, '--title', 'Another project');
+    assert.equal(again.code, 2);
+    assert.match(again.err, /already exists/);
+    assert.equal(readFileSync(file, 'utf8'), 'Already filled in');
+  });
+
+  test('rejects empty and multiline headings, and software-only flags', () => {
+    const file = join(repo.root, 'bad-title.md');
+    for (const args of [['--title', ' '], ['--title', 'One\nTwo'], ['--base', 'HEAD']]) {
+      assert.equal(cli('project', file, ...args).code, 2);
+    }
   });
 });
 

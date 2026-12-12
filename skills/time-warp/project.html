@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Time Warp · Project worksheet</title>
+<style>
+:root{--paper:#faf8f1;--ink:#192e2b;--muted:#50605b;--accent:#ae3922;--rule:#c3c9bd;--wash:#e4ece3;--serif:Georgia,'Times New Roman',serif}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.48 -apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif}
+main,header,footer{width:min(100% - 72px,1000px);margin:auto}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:var(--serif);font-weight:400;line-height:1.02;letter-spacing:-.035em}
+h1{font-size:clamp(4.3rem,8vw,7.5rem);letter-spacing:-.065em;margin:.1em 0 .2em}
+h1 em{color:var(--accent);font-weight:400}
+h2{font-size:clamp(2.1rem,4vw,3.1rem);margin:6px 0 12px}
+h3{font-size:1.7rem;margin:30px 0 10px}
+p{max-width:64ch}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:4px}
+a:hover{color:var(--accent)}
+button{font:inherit;font-size:.88rem;font-weight:600;color:var(--ink);border:1px solid var(--ink);background:transparent;padding:10px 16px;min-height:44px;cursor:pointer;border-radius:5px;display:inline-flex;gap:8px;align-items:center;justify-content:center}
+button:hover{background:var(--wash)}
+button.primary{color:var(--paper);background:var(--ink)}
+button.primary:hover{background:#32534b}
+button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:3px solid #006f85;outline-offset:4px}
+.bar,.actions,nav,.part,.step-heading,.save-note{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.bar{border-bottom:1px solid var(--ink);padding:22px 0 18px}
+.eyebrow,.step-heading{font:600 .76rem/1.35 'SFMono-Regular',Consolas,'Liberation Mono',monospace;letter-spacing:.12em;text-transform:uppercase}
+.eyebrow{color:var(--accent)}
+.bar .eyebrow{color:var(--ink);display:flex;align-items:center;gap:12px}
+.bar .eyebrow::before{content:"";background:var(--accent);height:13px;width:13px;box-shadow:inset 0 0 0 3px var(--accent),inset 0 0 0 5px var(--paper);border-radius:50%}
+.hero{display:grid;grid-template-columns:1.15fr 1fr;align-items:center;gap:20px;padding:38px 0 32px}
+.hero p{font-size:1.12rem;max-width:42ch}
+.art{width:100%;height:auto}
+nav{gap:0;border-block:1px solid var(--ink)}
+nav a{padding:16px 0;text-decoration:none;font-weight:600;flex:1;text-align:center;position:relative}
+nav a+a:before{content:'';position:absolute;left:0;top:25%;height:50%;width:1px;background:var(--rule)}
+nav a:hover{text-decoration:underline}
+nav b{font:italic 1.14em var(--serif);color:var(--accent);margin-right:.55em}
+.save-note{color:var(--muted);font-size:.85rem;padding-top:15px}
+#status{font-weight:600;color:var(--accent)}
+section{padding:52px 0;scroll-margin:10px}
+section+section{border-top:1px solid var(--ink)}
+.part{align-items:start;gap:36px}
+aside{flex:0 0 23%;padding-top:4px;color:var(--muted);font-size:.92rem}
+aside p{margin-top:12px}
+aside strong{color:var(--ink)}
+.content{flex:1;min-width:0}
+.intro{color:var(--muted);margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 24px;margin-top:23px}
+.wide{grid-column:1/-1}
+label{font-size:.94rem;font-weight:600;display:block;min-width:0}
+textarea{margin:6px 0 0;display:block;width:100%;font-family:inherit;font-size:1rem;font-weight:400;line-height:1.42;min-height:48px;resize:vertical;padding:12px 13px;border:1px solid #96a198;border-radius:4px;background:#fffefa;color:var(--ink)}
+textarea::placeholder{color:#68726c;opacity:1}
+textarea:focus{border-color:#006f85}
+textarea:read-only{background:transparent;border-style:dashed}
+.stop{background:var(--wash);padding:20px;margin-top:26px;border-left:3px solid #365d53}
+.stop p{font-size:.94rem;margin:0 0 12px}
+.step{border-block-start:1px solid var(--rule);margin:24px 0;padding-top:18px}
+.step-heading{justify-content:flex-start;min-height:32px;color:var(--accent)}
+.step .grid{margin-top:8px}
+.step-heading button{font:500 .84rem/1.1 Arial,sans-serif;letter-spacing:0;text-decoration:underline;text-underline-offset:3px;border:none;padding:8px 4px;min-height:34px;margin-left:auto;color:var(--accent)}
+#steps{counter-reset:step}
+.step-heading:before{counter-increment:step;content:counter(step,decimal-leading-zero);color:var(--accent)}
+small{display:block;font-size:.86rem;font-weight:400;color:var(--muted);line-height:1.4;margin-top:5px}
+#lock{margin-top:15px}
+#lock-state{margin-top:12px;color:var(--accent);font-size:.9rem}
+#lock-state:empty{display:none}
+#previous{border:2px solid var(--accent);padding:14px;margin:18px 0;color:var(--accent);break-inside:avoid}
+#previous button{margin-top:12px}
+#previous:not([hidden])~.stop::before{content:"Previous decision only";display:block;color:var(--accent);font-weight:700;margin-bottom:6px}
+footer{border-top:1px solid var(--ink);padding:26px 0 44px;display:flex;justify-content:space-between;gap:18px;align-items:center;font-size:.9rem}
+footer p{max-width:52ch}
+footer a{white-space:nowrap}
+.paper{display:none}
+@media(max-width:820px){
+  main,header,footer{width:calc(100% - 48px)}
+  .part{display:block}
+  aside{margin-bottom:18px}
+  aside p{margin-top:6px}
+  section{padding:38px 0}
+  .hero{grid-template-columns:1.4fr 1fr}
+  .hero p{font-size:1rem}
+}
+@media(max-width:620px){
+  main,header,footer{width:calc(100% - 36px)}
+  .bar,footer,.save-note{align-items:start;flex-direction:column}
+  .actions{width:100%;gap:10px}
+  .actions button{flex:1;padding:9px 6px}
+  .hero{display:block;padding:20px 0 12px}
+  .hero p{max-width:34ch}
+  .art{display:block;width:min(100%,330px);margin:auto;max-height:132px}
+  nav a{font-size:.88rem;line-height:1.2;padding:13px 0}
+  nav b{display:block;margin:0 0 3px}
+  .grid{grid-template-columns:1fr;gap:16px}
+  .save-note{gap:4px}
+  .stop{padding:16px}
+  h1{font-size:clamp(3.15rem,15vw,5rem)}
+}
+@page{margin:14mm}
+@media print{
+  :root{--paper:white;--ink:#111;--accent:#222;--muted:#333}
+  body{font-size:10pt;line-height:1.3}
+  main,header,footer{width:100%}
+  nav,.actions,.save-note,.art,button,#lock,footer,textarea,small,noscript{display:none!important}
+  .bar{border:0;padding:0}
+  .hero{display:block;padding:0}
+  h1{font-size:36pt}
+  .hero p{font-size:11pt;max-width:none}
+  h2{font-size:24pt;margin:2pt 0 5pt}
+  h3{font-size:16pt;margin:12pt 0 4pt}
+  section{padding:12pt 0 0}
+  section+section{break-before:page}
+  .part{display:block}
+  aside{margin:0 0 8pt}
+  aside p{display:none}
+  .intro{margin-bottom:7pt}
+  .grid,.step .grid{display:grid;grid-template-columns:1fr 1fr;gap:8pt 12pt;margin-top:9pt}
+  .step{margin:10pt 0;padding-top:6pt}
+  .step-heading{min-height:0}
+  .stop{background:none;border:1px solid #777;padding:9pt;margin-top:12pt}
+  .stop p,label,#lock-state{font-size:10pt}
+  .stop p{margin-bottom:5pt}
+  .paper{display:block;min-height:30pt;font-weight:400;white-space:pre-wrap;overflow-wrap:anywhere;padding:5pt 0;border-bottom:1px solid #aaa}
+  h2,h3,.step-heading{break-after:avoid}
+  label,.step,.stop{break-inside:avoid}
+}
+</style>
+</head>
+<body id="top">
+<header>
+  <div class="bar">
+    <div class="eyebrow">Project worksheet</div>
+    <div class="actions">
+      <button type="button" data-print><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/></svg>Print</button>
+      <button type="button" class="primary" data-save><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Save a copy</button>
+    </div>
+  </div>
+  <div class="hero">
+    <div>
+      <h1>Time <em>Warp</em></h1>
+      <p>Start at the finish. Trace what must happen to get there. Then try it from the beginning.</p>
+    </div>
+    <svg class="art" viewBox="0 0 440 194" fill="none" aria-hidden="true">
+      <defs>
+        <path id="bend" d="M46 0 C131 0 153 124 220 124 S309 0 394 0"/>
+        <g id="ribbon" stroke="currentColor" stroke-width="1.4">
+          <use href="#bend" transform="translate(0 0)"/>
+          <use href="#bend" transform="translate(0 5) scale(1 .92)"/>
+          <use href="#bend" transform="translate(0 10) scale(1 .84)"/>
+          <use href="#bend" transform="translate(0 15) scale(1 .76)"/>
+          <use href="#bend" transform="translate(0 20) scale(1 .68)"/>
+          <use href="#bend" transform="translate(0 25) scale(1 .6)"/>
+          <use href="#bend" transform="translate(0 30) scale(1 .52)"/>
+        </g>
+      </defs>
+      <use href="#ribbon" transform="translate(0 35)" color="#1b4940"/>
+      <use href="#ribbon" transform="translate(0 159) scale(1 -1)" color="#bb3b20"/>
+      <path d="M12 97H428" stroke="#8a928b" stroke-dasharray="2 6"/>
+      <g stroke-width="2">
+        <path d="M46 35H18l8-7m-8 7 8 7" stroke="#1b4940"/>
+        <path d="M394 159h28l-8-7m8 7-8 7" stroke="#bb3b20"/>
+      </g>
+      <g font-family="Arial,sans-serif" font-size="11" font-weight="600" letter-spacing="1.7">
+        <text x="220" y="16" text-anchor="middle" fill="#1b4940">PREDICT BACKWARD</text>
+        <text x="220" y="189" text-anchor="middle" fill="#ae3922">WORK FORWARD</text>
+      </g>
+    </svg>
+  </div>
+  <nav aria-label="Three stops"><a href="#agree"><b>01</b>Agree</a><a href="#predict"><b>02</b>Predict</a><a href="#decide"><b>03</b>Decide</a></nav>
+  <div class="save-note"><p>Works offline. Nothing is sent or saved automatically. Save a copy and reopen it in your browser to continue.</p><span id="status" role="status"></span></div>
+  <noscript>Enable JavaScript in your browser to add steps, print answers or save an editable copy.</noscript>
+</header>
+<main>
+<section id="agree" class="part" aria-labelledby="agree-title">
+  <aside><div class="eyebrow">Stop 01 / Agree</div><p><strong>Start with one person.</strong> A small project may need only one sentence. If the decision is yours, put yourself down as the owner.</p><p>The examples follow a workshop poster from the print shop to the last available seat.</p></aside>
+  <div class="content">
+    <h2 id="agree-title">What will change for them?</h2>
+    <p class="intro">Picture the moment someone can tell the project worked. Put a number, a time or a visible difference in the picture.</p>
+    <div class="grid">
+      <label>Project and version<textarea rows="1" placeholder="Saturday workshop poster · draft 2"></textarea></label>
+      <label>Who can make the decision?<textarea rows="1" placeholder="Workshop organizer"></textarea></label>
+      <label class="wide">Who benefits, and what will they see or do?<textarea rows="2" placeholder="A visitor scans the printed poster and gets a confirmed place in Saturday’s 10 a.m. class."></textarea></label>
+      <label>What are the deadline and limits?<textarea rows="2" placeholder="No more than 12 places. Print by Thursday."></textarea></label>
+      <label>What must stay unchanged?<textarea rows="2" placeholder="Existing bookings stay valid. Joining the waitlist costs nothing."></textarea></label>
+    </div>
+    <div class="stop"><p><strong>Before the work starts</strong> · Show this picture to the decision maker. Resolve any disagreement about what counts as success.</p>
+      <label>What did they agree to, and when?<textarea rows="2" placeholder="Record their words, the version and where you found the agreement. Leave open questions visible."></textarea></label>
+    </div>
+  </div>
+</section>
+<section id="predict" class="part" aria-labelledby="predict-title">
+  <aside><div class="eyebrow">Stop 02 / Predict</div><p><strong>Keep two views separate.</strong> One person does the work forward. Another predicts from the agreement alone, before seeing the work.</p><p>Working solo? Write down the prediction first and set it aside while you work.</p></aside>
+  <div class="content">
+    <h2 id="predict-title">What has to happen first?</h2>
+    <p class="intro">Begin with the result. Ask what had to be true just before it. Keep going until you reach a starting point you can recreate.</p>
+    <div id="prediction">
+      <div class="grid">
+        <label class="wide">Expected finish and proof<textarea rows="2" placeholder="The visitor receives one confirmation for Saturday at 10. The roster shows 12 names."></textarea></label>
+      </div>
+      <div id="steps">
+        <div class="step" role="group" aria-label="Last handoff">
+          <div class="step-heading">Just before the finish</div>
+          <div class="grid">
+            <label>Who does what?<textarea rows="2" placeholder="The visitor selects the last seat and books it."></textarea></label>
+            <label>What must the next person receive?<textarea rows="2" placeholder="The organizer sees the same person and session on the roster."></textarea></label>
+          </div>
+        </div>
+      </div>
+      <button type="button" id="add">+ Add an earlier step</button>
+      <div class="grid">
+        <label class="wide">Starting conditions and how to reset safely<textarea rows="2" placeholder="Use proof 2 with payments off. Restore a copy of the practice roster with 11 names before each trial."></textarea></label>
+        <label>Change one condition<textarea rows="2" placeholder="A second visitor scans after the last place goes."></textarea></label>
+        <label>What should happen now?<textarea rows="2" placeholder="Only a free waitlist is offered. The roster stays at 12."></textarea></label>
+      </div>
+    </div>
+    <div class="stop">
+      <p><strong>Before looking at the results</strong> · Check the prediction against the agreement. Bring the pieces together and make sure the rehearsal is safe to run.</p>
+      <label>Who made and checked the prediction, and when?<textarea rows="2" placeholder="Note what they had already seen and any disagreement. If you checked it yourself, say so."></textarea></label>
+      <button type="button" id="lock" aria-pressed="false">Keep prediction fixed</button>
+      <p id="lock-state" role="status"></p>
+    </div>
+  </div>
+</section>
+<section id="decide" class="part" aria-labelledby="decide-title">
+  <aside><div class="eyebrow">Stop 03 / Decide</div><p><strong>Work from the start.</strong> Read your steps from the bottom up. Try the ordinary case, then the changed condition.</p><p>If the goal changes, return to the agreement. Keep the old prediction and observations in a separate copy.</p></aside>
+  <div class="content">
+    <h2 id="decide-title">Did it work without help?</h2>
+    <div id="previous" hidden role="alert">
+      <p><strong>Previous rehearsal only.</strong> These results and any decision belong to the earlier plan. They cannot authorize the revised work. Save this record, then use a fresh copy for the next rehearsal.</p>
+      <button type="button" id="fresh">Save a copy with Stop 3 blank</button>
+    </div>
+    <p class="intro">Use a safe practice run. Stop before an irreversible action or any risk to people. Keep what actually happened separate from what you expected.</p>
+    <div class="grid">
+      <label>What happened in the ordinary case?<textarea rows="3" placeholder="The printed code opened the wrong class. Note which proof and what you observed."></textarea></label>
+      <label>What happened when the condition changed?<textarea rows="3" placeholder="Using a direct link, a second visitor could join the waitlist for free."></textarea></label>
+      <label class="wide">Where did you help, and what is still unproven?<textarea rows="2" placeholder="We gave the visitor the right link. The printed poster still hasn’t led anyone to the correct class."></textarea></label>
+    </div>
+    <h3>Restore the start and try again.</h3>
+    <p class="intro">Fix the cause. Repeat both cases with the final version, the same starting conditions and no hints or substitutions. Record any gap you cannot safely test.</p>
+    <div class="grid">
+      <label>What caused the gap, and what changed?<textarea rows="3" placeholder="Corrected the code on proof 3. Reset the practice roster to 11."></textarea></label>
+      <label>What evidence did the repeat produce?<textarea rows="3" placeholder="Two visitors scanned proof 3 unaided. One confirmation, one free waitlist entry, 12 names."></textarea></label>
+      <label class="wide">What do you recommend, and why?<textarea rows="2" placeholder="Go, revise or hold. Explain the strongest piece of evidence and the risk that remains."></textarea></label>
+    </div>
+    <div class="stop">
+      <p><strong>Before anyone acts</strong> · The decision maker chooses whether to proceed, revise or stop. A change to the version or scope needs a fresh decision.</p>
+      <label>Exact version, action and limits<textarea rows="2" placeholder="Print 200 copies of proof 3 for Saturday’s class. No other dates."></textarea></label>
+      <div class="grid">
+        <label>Decision maker’s words and date<textarea rows="3" placeholder="Leave this blank until they decide."></textarea></label>
+        <label>Who checks the real outcome, and when?<textarea rows="3" placeholder="Organizer checks the first booking on Friday and pauses distribution if the wrong class appears."></textarea></label>
+      </div>
+      <small>This sheet records a decision. It cannot grant permission or start work.</small>
+    </div>
+  </div>
+</section>
+</main>
+<footer><a href="#top">Back to top ↑</a><p>Your copy includes every answer in plain text. Keep it somewhere private. Open it in a browser to edit or print.</p><div class="actions"><button type="button" data-print>Print</button><button type="button" class="primary" data-save>Save a copy</button></div></footer>
+<script>
+'use strict';
+const steps = document.getElementById('steps');
+const add = document.getElementById('add');
+const lock = document.getElementById('lock');
+const lockState = document.getElementById('lock-state');
+const statusLine = document.getElementById('status');
+const previous = document.getElementById('previous');
+const planFields = () => [...document.querySelectorAll('#agree textarea, #predict textarea')];
+
+// Changing a plan must never silently transfer evidence or permission to the revision.
+function preservePreviousResults() {
+  if (!previous.hidden) return;
+  const answers = [...document.querySelectorAll('#decide textarea')];
+  if (!answers.some(field => field.value.trim())) return;
+  previous.hidden = false;
+  answers.forEach(field => field.readOnly = true);
+}
+
+let changed = false;
+
+function markChanged() {
+  changed = true;
+  statusLine.textContent = 'Unsaved edits';
+}
+function grow(field) {
+  field.style.height = 'auto';
+  field.style.height = (field.scrollHeight + 3) + 'px';
+}
+function fitSheet() {
+  document.querySelectorAll('textarea').forEach(grow);
+}
+document.addEventListener('input', event => {
+  if (!event.target.matches('textarea')) return;
+  if (!event.target.closest('#decide')) {
+    preservePreviousResults();
+    lockState.textContent = '';
+  }
+  grow(event.target);
+  markChanged();
+});
+window.addEventListener('resize', fitSheet);
+window.addEventListener('beforeunload', event => {
+  if (changed) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+
+add.addEventListener('click', () => {
+  const earlier = steps.firstElementChild.cloneNode(true);
+  earlier.setAttribute('aria-label', 'Earlier handoff');
+  const title = earlier.querySelector('.step-heading');
+  title.textContent = 'One step earlier';
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.textContent = 'Remove';
+  title.append(remove);
+  const [action, receipt] = earlier.querySelectorAll('textarea');
+  for (const field of [action, receipt]) field.value = field.defaultValue = '';
+  action.placeholder = steps.children.length === 1 ? 'The visitor scans the printed proof.' : 'What has to happen before the step above?';
+  receipt.placeholder = steps.children.length === 1 ? 'The visitor sees Saturday’s class at 10.' : 'What will the next person need to see or use?';
+  preservePreviousResults();
+  steps.append(earlier);
+  fitSheet();
+  action.focus();
+  markChanged();
+});
+steps.addEventListener('click', event => {
+  if (!event.target.matches('button')) return;
+  const step = event.target.closest('.step');
+  if ([...step.querySelectorAll('textarea')].some(field => field.value.trim()) && !confirm('Remove this step and its answers?')) return;
+  preservePreviousResults();
+  step.remove();
+  add.focus();
+  markChanged();
+});
+
+function showLock(fixed) {
+  lock.setAttribute('aria-pressed', String(fixed));
+  lock.textContent = fixed ? 'Reopen prediction' : 'Keep prediction fixed';
+  planFields().forEach(field => field.readOnly = fixed);
+  document.querySelectorAll('#prediction button').forEach(button => button.hidden = fixed);
+  lockState.textContent = fixed ? 'Agreement and prediction are fixed for this rehearsal. Save a copy before you begin.' : '';
+}
+lock.addEventListener('click', () => {
+  const fixed = lock.getAttribute('aria-pressed') === 'true';
+  if (!fixed) {
+    const empty = planFields().find(field => !field.value.trim());
+    if (empty) {
+      const prompt = empty.closest('label').firstChild.textContent.trim();
+      lockState.textContent = 'Please complete “' + prompt + '” before fixing the prediction.';
+      empty.setCustomValidity(lockState.textContent);
+      empty.reportValidity();
+      empty.setCustomValidity('');
+      return;
+    }
+  } else if (!confirm('Save the original as a separate copy before changing the prediction. Existing observations belong to the old prediction. Reopen it for editing?')) return;
+  if (fixed) preservePreviousResults();
+  showLock(!fixed);
+  if (fixed) lockState.textContent = 'Review the agreement again and repeat any affected observations.';
+  markChanged();
+});
+
+// Print plain text so long answers wrap onto the next page instead of scrolling out of sight.
+window.addEventListener('beforeprint', () => {
+  document.querySelectorAll('textarea').forEach(field => {
+    if (field.nextElementSibling?.classList.contains('paper')) return;
+    const mirror = document.createElement('span');
+    mirror.className = 'paper';
+    mirror.textContent = field.value;
+    field.after(mirror);
+  });
+});
+window.addEventListener('afterprint', () => document.querySelectorAll('.paper').forEach(node => node.remove()));
+document.querySelectorAll('[data-print]').forEach(button => button.addEventListener('click', () => window.print()));
+
+function saveCopy(fresh = false) {
+  const copy = document.documentElement.cloneNode(true);
+  copy.querySelectorAll('.paper').forEach(node => node.remove());
+  copy.querySelector('#status').textContent = '';
+  if (fresh) copy.querySelector('#previous').hidden = true;
+  const fields = document.querySelectorAll('textarea');
+  copy.querySelectorAll('textarea').forEach((field, index) => {
+    // Serialize answers as escaped text. HTML drops the first newline after a textarea opening tag.
+    const reset = fresh && field.closest('#decide');
+    field.textContent = reset ? '' : '\n' + fields[index].value;
+    if (reset) field.readOnly = false;
+    field.removeAttribute('style');
+  });
+  const file = new Blob(['<!doctype html>\n', copy.outerHTML], {type: 'text/html;charset=utf-8'});
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.download = (fresh ? 'Time-Warp-fresh-' : 'Time-Warp-') + new Date().toISOString().slice(0,19).replace(/[:T]/g,'-') + '.html';
+  link.href = url;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  if (!fresh) changed = false;
+  statusLine.textContent = 'Download requested. Check your downloads.';
+}
+document.querySelectorAll('[data-save]').forEach(button => button.addEventListener('click', () => saveCopy()));
+document.getElementById('fresh').addEventListener('click', () => saveCopy(true));
+fitSheet();
+</script>
+</body>
+</html>
