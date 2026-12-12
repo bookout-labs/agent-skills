@@ -10,7 +10,7 @@
   "ciTargetSeconds": 240,
   "ciCapSeconds": 480,
   "publishedDocsUrl": "https://github.com/acme-example/platform/blob/main/docs/",
-  "liveSync": {"releaseUrl": "https://platform.acme-example.invalid/release", "github": false, "cacheSeconds": 60},
+  "snapshotAt": "2026-04-15T14:35:00Z",
   "blueprints": [
     {
       "slug": "workspace-exports",

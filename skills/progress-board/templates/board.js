@@ -98,6 +98,19 @@ function updateThemeButton() {
   $('#theme').setAttribute('aria-label', `Switch to ${next.toLowerCase()} mode`);
 }
 
+// Invalidate hidden panes on a data change. Build only the pane the reader opens.
+const pendingPanes = new Map();
+function showPane(key) {
+  if (!state || !pendingPanes.has(key)) return;
+  const paint = pendingPanes.get(key);
+  pendingPanes.delete(key);
+  paint();
+}
+function showCurrentPane() {
+  if (!hydrated()) return;
+  if (view.tab === 'overview') showPane(view.liveTab);
+  else showPane(view.tab === 'how-it-works' ? view.guide : view.tab);
+}
 function selectTab(next, persist = true) {
   if (!leafAvailable(next)) next = 'overview';
   hidePopover();
@@ -125,7 +138,8 @@ function selectTab(next, persist = true) {
   for (const leaf of Object.keys(leafGroups)) document.getElementById(leaf+'-panel').hidden = leaf !== next;
   markLeafButtons();
   groupTabs.find(button => button.getAttribute('aria-selected') === 'true')?.scrollIntoView({block:'nearest',inline:'nearest'});
-  if (next === 'timeline' && state) renderWaterfall();
+  if (next === 'timeline' && state && !pendingPanes.has('timeline')) renderWaterfall();
+  showCurrentPane();
   if (next === 'blueprints') {
     selectBlueprint(activeBlueprint);
     postToBlueprint();
@@ -275,6 +289,7 @@ function selectGuide(next) {
     next = guideTabs.find(button => !button.hidden)?.dataset.topic ?? next;
   }
   view.guide = next;
+  if (view.tab === 'how-it-works') showPane(next);
   for (const button of guideTabs) {
     document.getElementById(button.getAttribute('aria-controls')).hidden = button.hidden || button.dataset.topic !== next;
   }
@@ -436,18 +451,16 @@ const plural = (count, word, many = word + 's') => `${count} ${count === 1 ? wor
 
 function overview() {
   const tasks = state.batches.flatMap(allTasks);
-  const blockedGates = state.batches.flatMap(batchGates).filter(gate => gate.status === 'blocked').length;
   const counts = Object.fromEntries(Object.keys(statuses).map(key => [key,0]));
   for (const task of tasks) counts[statusInfo(task.status).key]++;
-  counts.blocked += blockedGates;
+
   const shown = Object.entries(statuses).filter(([key]) => counts[key]);
   const streams = state.batches.length;
   $('#overview-caption').textContent = streams && tasks.length ? `${counts.done} of ${tasks.length} tasks complete` : '';
-  $('#workstreams-note').textContent = streams ? 'Each workstream is one deliverable. Select one for its story, stages and tasks.' : '';
   $('#overview').innerHTML = shown.length ? `<div class="tally" role="img" aria-label="${esc(shown.map(([key,{label}]) => `${counts[key]} ${label.toLowerCase()}`).join(', '))}">
       ${shown.map(([key,{color}]) => `<span style="flex:${counts[key]};background:${color}"></span>`).join('')}</div>
     <div class="tally-key">${shown.map(([key,{label}]) => `<button type="button" class="${key}" data-status="${key}" aria-haspopup="dialog" title="List everything that is ${label.toLowerCase()}">${icon(key,true,13)}${label} <strong>${counts[key]}</strong></button>`).join('')}
-      ${blockedGates ? `<span class="blocked">Includes ${plural(blockedGates,'blocked gate')}</span>` : ''}</div>` : '';
+    </div>` : '';
 }
 
 function progressWheel(waiting) {
@@ -456,11 +469,11 @@ function progressWheel(waiting) {
   const length = 2 * Math.PI * 46;
   // Butt caps and a minimum gap keep "almost done" visibly open at the top of the ring.
   const arc = percent === 100 ? length : Math.min(length - 2.4,length * percent / 100);
-  const text = `${percent}% built. Average progress across ${plural(total,'workstream')}; ${done} finished. It reads 100% only when every stage of every workstream and every rollout step is done.`;
+  const text = `${percent}% built. ${done} of ${plural(total,'workstream')} finished. The average is capped below 100% while stages, rollout or tracked jobs remain open.`;
   const attention = `${plural(waiting,'item')} waiting on you. Press W to answer.`;
   return `<div class="wheel${percent === 100 ? ' done' : ''}" title="${esc(text)}">
-    <svg viewBox="0 0 100 100" role="img" aria-label="${esc(text)}"><circle class="wheel-track" cx="50" cy="50" r="46"/><circle class="wheel-arc" cx="50" cy="50" r="46" stroke-dasharray="${arc.toFixed(2)} ${length.toFixed(2)}"/></svg>
-    <span class="wheel-value" aria-hidden="true"><strong>${percent}<small>%</small></strong><span>Built</span></span>
+    <svg viewBox="0 0 100 100" role="img" aria-label="${esc(text)}"><circle class="wheel-ticks" cx="50" cy="50" r="38" pathLength="60" stroke-dasharray=".25 .75"/><circle class="wheel-track" cx="50" cy="50" r="46"/><circle class="wheel-arc" cx="50" cy="50" r="46" stroke-dasharray="${arc.toFixed(2)} ${length.toFixed(2)}"/></svg>
+    <button type="button" id="progress-toggle" class="wheel-value" title="Show how progress is calculated" aria-label="${percent}% built. How is progress calculated?" aria-controls="progress-breakdown" aria-expanded="${showBreakdown}"><strong>${percent}<small>%</small></strong><span>Built</span></button>
     ${waiting ? `<button type="button" class="wheel-attention" id="wheel-attention" title="${attention}" aria-label="${attention}">!</button>` : ''}
   </div>`;
 }
@@ -488,7 +501,7 @@ function briefItems(items, empty, {showEta = false} = {}) {
   if (!items.length) return `<p class="brief-empty">${esc(empty)}</p>`;
   const rows = items.map(({title,note,batch,decision,eta,etaFinished,status,unlisted}) => {
     const mark = showEta && status ? icon(etaFinished ? 'done' : status,true,13) : '';
-    const tag = unlisted ? '<em class="brief-tag" title="This workstream is active but the written readout does not mention it, so the board added it.">added from live status</em>'
+    const tag = unlisted ? '<em class="brief-tag" title="The board added this active workstream because it was missing from the In flight list.">added from live status</em>'
       : showEta && etaFinished ? '<em class="brief-tag" title="The workstream is finished; the written readout still lists it in flight.">finished</em>' : '';
     const body = `<strong>${mark}${esc(title)}</strong>${tag}${showEta ? etaTime(eta, Boolean(etaFinished)) : ''}${note ? `<span>${esc(note)}</span>` : ''}`;
     const jump = batch != null && state.batches.some(entry => batchId(entry) === String(batch));
@@ -500,12 +513,34 @@ function briefItems(items, empty, {showEta = false} = {}) {
 }
 // Blocked work and missed estimates, in the owner's words. Each chip opens the thing it names.
 function briefAlerts(attention) {
-  const chips = attention.filter(item => item.level === 'blocked' || item.level === 'late').map(item => {
+  const alerts = attention.filter(item => item.level === 'blocked' || item.level === 'late')
+    .sort((a,b) => Number(b.level === 'blocked') - Number(a.level === 'blocked'));
+  const chips = alerts.map(item => {
     const label = item.level === 'blocked' ? 'Blocked' : 'Running late';
-    const jump = item.batch != null ? `data-batch-jump="${esc(item.batch)}"` : `data-worker-jump="${esc(item.worker ?? '')}"`;
+    const jump = item.kind === 'rollout' ? 'data-live-jump="rollout"' : item.batch != null ? `data-batch-jump="${esc(item.batch)}"` : `data-worker-jump="${esc(item.worker ?? '')}"`;
     return `<button type="button" class="brief-alert ${item.level}" ${jump} title="${esc(item.detail || item.title)}">${icon(item.level === 'blocked' ? 'blocked' : 'building',true,13)}<small>${label}</small><span>${esc(item.title)}</span></button>`;
   });
   return chips.length ? `<div class="brief-alerts" id="brief-alerts" role="group" aria-label="Needs attention">${chips.join('')}</div>` : '';
+}
+let showBreakdown = false;
+function progressBreakdown() {
+  const {percent,done,total} = boardModel.overallProgress(state,inventory);
+  const steps = state.rollout.filter(row => row.status !== 'done');
+  const jobs = state.fleet.filter(row => !row.discovered && ['building','review','blocked'].includes(row.status));
+  const line = (target,status,title,value) => `<li><button type="button" ${target}>${icon(status)}${esc(title)}<b>${esc(value)}</b></button></li>`;
+  const rows = state.batches.map(batch => {
+    const status = batchState(batch);
+    const target = `data-batch-jump="${esc(batchId(batch))}"`;
+    const incomplete = (batch.slices ?? []).filter(slice => slice.status === 'done' &&
+      [...(slice.tasks ?? []), ...(slice.skills ?? [])].some(row => row.status !== 'done'));
+    return line(target,status,batch.name,boardModel.batchProgress(batch,status) + '%') +
+      incomplete.map(slice => `<li><button class="caveat" type="button" data-open-slice="${esc(slice.id)}" data-in-batch="${esc(batchId(batch))}">Open or deferred checks in ${esc(slice.name || slice.id)}</button></li>`).join('');
+  });
+  return `<h3>How the board reached ${percent}%</h3>
+    <p>${done} of ${plural(total,'workstream')} finished. Each has equal weight. The board rounds the average down and limits unfinished workstreams to 99%. Open rollout steps and active tracked jobs also keep the total below 100%.</p>
+    <ul>${rows.join('')}
+    ${steps.map(row => line('data-live-jump="rollout"',row.status,row.label,'Rollout')).join('')}
+    ${jobs.map(row => line('data-goto="fleet"',row.status,row.lane,'Job')).join('')}</ul>`;
 }
 let briefSig = '';
 function brief() {
@@ -530,33 +565,36 @@ function brief() {
   const catches = metrics((batch,story) => boardModel.reviewCounts(batch,story,state.quality));
   const proof = metrics((batch,story) => state.quality.find(item => item.label === story?.traceMetric));
   const facts = [
-    catches.total ? `<span><strong>${catches.done}/${catches.total}</strong> review catches fixed</span>` : '',
-    proof.total ? `<span><strong>${proof.done}/${proof.total}</strong> proof checks passing</span>` : '',
+    catches.total ? `<button type="button" data-live-jump="bugs"><strong>${catches.done}/${catches.total}</strong> review fixes verified</button>` : '',
+    proof.total ? `<button type="button" data-goto="fleet"><strong>${proof.done}/${proof.total}</strong> checks passed</button>` : '',
   ].filter(Boolean).join('');
 
   // The written readout is trusted only as far as the work agrees with it; when it has fallen behind, say so beside its time.
   const doubts = attention.filter(item => item.level === 'readout');
   const stamp = readout.writtenAt ? `<span class="brief-stamp${doubts.length ? ' stale' : ''}" id="brief-stamp" title="${esc(doubts.length ? doubts.map(item => `${item.title}: ${item.detail}`).join(' ') : 'When the coordinator last wrote this readout.')}">${doubts.length ? 'May be out of date · written' : 'Written'} <time datetime="${esc(readout.writtenAt)}">${esc(stampText(readout.writtenAt))}</time> · ${ageTag(readout.writtenAt)}</span>` : '';
-  const saved = Number.isFinite(state.state_mtime) ? `<span id="brief-saved" title="When the board's saved data last changed.">Board data saved ${ageTag(state.state_mtime)}</span>` : '';
+  const asOf = state.config.snapshotAt;
+  const source = asOf ? `<span class="snapshot-date">Snapshot · ${esc(new Date(asOf).toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'}))}</span>` : '';
+  const basis = readout.writtenAt ? stamp : '<span class="brief-stamp">Calculated from workstreams</span>';
   const gaps = boardModel.progressGaps(state,inventory);
   const onlyRollout = !gaps.batches.length && gaps.rollout.length > 0;
-  const gapJump = gaps.batches.length === 1 && !gaps.rollout.length ? `data-batch-jump="${esc(gaps.batches[0].key)}"` : `data-live-jump="${onlyRollout ? 'rollout' : 'workstreams'}"`;
+  const gapJump = gaps.workers?.length ? 'data-goto="fleet"' : gaps.batches.length === 1 && !gaps.rollout.length ? `data-batch-jump="${esc(gaps.batches[0].key)}"` : `data-live-jump="${onlyRollout ? 'rollout' : 'workstreams'}"`;
   const gap = gaps.summary ? `<p class="brief-gap" id="brief-gap"><span>Still open</span><button type="button" class="link-btn" ${gapJump} title="${esc([...gaps.batches, ...gaps.rollout].map(item => item.title).join(' · '))}">${esc(gaps.summary)}</button></p>` : '';
 
   const notesOpen = preference('briefNotes') === 'open';
-  const hasNotes = live.length + flight.length + onYou.length > 0;
+  const hasNotes = live.length + flight.length + onYou.length > 0 || doubts.length > 0;
   panel.classList.toggle('notes-open', notesOpen);
-  const main = `<div class="brief-main"><header class="brief-head"><h2 id="brief-title">Where things stand</h2>
+  const main = `<div class="brief-main"><header class="brief-head"><h2 id="brief-title">Where things stand</h2>${source}
       ${hasNotes ? `<button type="button" class="link-btn brief-notes-toggle" id="brief-notes-toggle" aria-pressed="${notesOpen}">${notesOpen ? 'Hide details' : 'Show details'}</button>` : ''}</header>
     <p class="brief-headline" id="brief-headline">${esc(headline)}</p>${gap}</div>`;
+  const reasons = notesOpen && doubts.length ? `<ul class="brief-doubts">${doubts.map(item => `<li><strong>${esc(item.title)}</strong> ${esc(item.detail)}</li>`).join('')}</ul>` : '';
   const columns = `<div class="brief-cols">
-      <section class="brief-col brief-live"><h3>${icon('done',true,14)}${readout.liveWritten ? 'Live for partners' : 'Finished'} <span class="count">${live.length}</span></h3>${briefItems(live,'Nothing has shipped yet.')}</section>
+      <section class="brief-col brief-live"><h3>${icon('done',true,14)}${readout.liveWritten ? 'Live for partners' : 'Finished'} <span class="count">${live.length}</span></h3>${briefItems(live,readout.liveWritten ? 'No releases reported.' : 'No finished workstreams.')}</section>
       <section class="brief-col brief-flight"><h3>${icon('building',true,14)}In flight <span class="count">${flight.length}</span></h3>${briefItems(flight,'Nothing is in flight.',{showEta:true})}</section>
       <section class="brief-col brief-you" id="waiting-on-you" tabindex="-1" aria-labelledby="waiting-on-you-title"><h3 id="waiting-on-you-title">Waiting on you <span class="count">${onYou.length}</span></h3>${briefItems(onYou,'Nothing is waiting on you.')}</section>
     </div>`;
   const sync = liveSyncLabel();
-  const foot = `<footer class="brief-foot">${stamp}${saved}<span class="chip${sync.tone ? ' ' + sync.tone : ''}" id="brief-live-sync"${sync.text ? '' : ' hidden'}${sync.title ? ` title="${esc(sync.title)}"` : ''}>${sync.html}</span>${facts ? `<span class="brief-proof">${facts}</span>` : ''}</footer>`;
-  panel.innerHTML = `<div class="brief-top">${progressWheel(onYou.length)}${main}${briefAlerts(attention)}${columns}${foot}</div>`;
+  const foot = `<footer class="brief-foot">${basis}<span class="chip${sync.tone ? ' ' + sync.tone : ''}" id="brief-live-sync"${sync.text ? '' : ' hidden'}${sync.title ? ` title="${esc(sync.title)}"` : ''}>${sync.html}</span>${facts ? `<span class="brief-proof">${facts}</span>` : ''}</footer>`;
+  panel.innerHTML = `<div class="brief-top">${progressWheel(onYou.length)}${main}${briefAlerts(attention)}<section class="progress-breakdown" id="progress-breakdown"${showBreakdown ? '' : ' hidden'}>${showBreakdown ? progressBreakdown() : ''}</section>${columns}${reasons}${foot}</div>`;
   briefSig = attentionSig();
 }
 // The hero is redrawn when what it warns about changes with the clock: an estimate passes, the readout turns a day old.
@@ -641,10 +679,10 @@ function graph() {
     const [left,top] = placed[index];
     const x = Math.round((Number.isFinite(left) ? left : 0) * sx);
     const y = Math.round((Number.isFinite(top) ? top : 0) * sy);
-    const reportedProgress = batch?.progress ?? node.progress;
+    const reportedProgress = batch ? boardModel.batchProgress(batch,batchState(batch)) : node.progress;
     const progress = Number.isFinite(reportedProgress) ? Math.max(0,Math.min(100,reportedProgress)) : 0;
-    const status = statusInfo(node.status ?? (batch ? batchState(batch) :
-      progress === 100 ? 'done' : progress ? 'building' : 'pending')).key;
+    const status = batch ? batchState(batch) : statusInfo(node.status ??
+      (progress === 100 ? 'done' : progress ? 'building' : 'pending')).key;
     return [id,{...node,id,batch,batchKey,x,y,progress,status,copy:batch?.explain ?? state.dag_explain?.[id]}];
   }));
   dagNodes = nodes;
@@ -747,7 +785,7 @@ function steps(batch) {
   }).join('')}</span>`;
 }
 const stateOrder = {blocked:0, review:1, building:1, pending:2, done:3};
-function batchSummaries(prefix, detailed = false) {
+function batchSummaries(prefix) {
   const ordered = state.batches.map(batch => ({batch,status:batchState(batch)})).sort((a,b) =>
     stateOrder[a.status] - stateOrder[b.status] || (a.batch.issue ?? Infinity) - (b.batch.issue ?? Infinity));
   return ordered.map(({batch,status}) => {
@@ -757,8 +795,8 @@ function batchSummaries(prefix, detailed = false) {
     const label = batchLabel(batch);
     return `<button type="button" class="batch-jump" data-batch-jump="${esc(id)}" ${explainAttrs(prefix+id,batch.explain)}>
       <span class="bj-head"><span class="bj-title">${esc(batch.name)}</span>${stateTag(status)}</span>
-      ${detailed && batch.explain?.now ? `<span class="bj-now">${esc(batch.explain.now)}</span>` : ''}
-      <span class="bj-meta">${label !== batch.name ? `<span>${esc(label)}</span>` : ''}${steps(batch) || '<span class="steps"></span>'}<span>${gates.length ? `${done}/${gates.length} stages · ` : ''}${batch.progress}%</span></span>
+      ${status !== 'done' && batch.explain?.now ? `<span class="bj-now">${esc(batch.livePull?.note ?? batch.explain.now)}</span>` : ''}
+      <span class="bj-meta">${label !== batch.name ? `<span class="bj-label">${esc(label)}</span>` : ''}${steps(batch)}<span>${gates.length ? `${done}/${gates.length} stages · ` : ''}<b>${boardModel.batchProgress(batch,status)}%</b></span></span>
       ${etaTime(batch.eta,status === 'done','bj-eta')}
     </button>`;
   }).join('');
@@ -906,10 +944,10 @@ function batchStory(batch) {
     <div class="batch-story-main">
       <div class="batch-story-intro">
         <h3 id="batch-story-title">In Plain English</h3>
-        <p>${esc(story.summary)}</p>
+        <p>${esc(story.generated ? batch.explain?.what ?? story.summary : story.summary)}</p>
         <div class="batch-compare">
-          <div><strong>Before</strong>${esc(story.before)}</div>
-          <div><strong>${story.afterLabel ? esc(story.afterLabel) : 'After'}</strong>${esc(story.after)}</div>
+          <div><strong>${esc(story.beforeLabel ?? 'Before')}</strong>${esc(story.generated ? batch.explain?.why ?? story.before : story.before)}</div>
+          <div><strong>${story.afterLabel ? esc(story.afterLabel) : 'After'}</strong>${esc(story.generated ? batch.explain?.now ?? story.after : story.after)}</div>
         </div>
       </div>
       <div class="batch-story-snapshot">
@@ -956,11 +994,11 @@ $('#batches').addEventListener('click', event => {
     if (!trace) return;
     guideView.traceBatch = trace.label;
     guideView.traceQuery = story.traceQuery ?? '';
+    selectGuide('tracer');
+    selectTab('how-it-works');
     $('#guide-trace-search').value = guideView.traceQuery;
     markGuideSelection('traceBatch',trace.label);
     renderTraceRows();
-    selectTab('how-it-works');
-    selectGuide('tracer');
     $('#guide-inventory-title').scrollIntoView({block:'start'});
     $('#guide-trace-search').focus({preventScroll:true});
     return;
@@ -992,12 +1030,12 @@ function batchCompareCards() {
     const stat = (label, value) => `<div><dt>${label}</dt><dd${value ? '' : ' class="none"'}>${esc(value || 'None yet')}</dd></div>`;
     return `<button type="button" class="batch-card" data-batch-select="${esc(id)}">
       <span class="batch-card-head"><i class="lane-dot" style="--lane:${esc(batchColor(batch))}" aria-hidden="true"></i><strong>${esc(batch.name)}</strong>${stateTag(status)}</span>
-      ${bar(batch.progress ?? 0,status,`${batch.name} progress`)}
+      ${bar(boardModel.batchProgress(batch,status),status,`${batch.name} progress`)}
       ${batch.liveDeployment ? deploymentBadge(batch.liveDeployment) : ''}
       ${etaTime(batch.eta,status === 'done')}
       ${batch.livePull?.note || batch.explain?.now ? `<span class="batch-card-now">${esc(batch.livePull?.note ?? batch.explain.now)}</span>` : ''}
       <dl class="batch-card-stats">
-        ${stat('Stages', gates.length ? `${doneGates}/${gates.length} · ${batch.progress ?? 0}%` : `${batch.progress ?? 0}%`)}
+        ${stat('Stages', gates.length ? `${doneGates}/${gates.length} · ${boardModel.batchProgress(batch,status)}%` : `${boardModel.batchProgress(batch,status)}%`)}
         ${stat('Proof', trace ? trace.value : '')}
         ${stat('Review', review?.total ? `${review.done}/${review.total} fixed` : '')}
         ${stat('Test run', timing ? formatDuration(timing.seconds) : '')}
@@ -1009,7 +1047,7 @@ function batchCompareCards() {
 /* Full Plan & Slices: every slice of a batch, opened down to its tasks, verified skills, files and proof. */
 const sliceKey = (batch, slice) => `${batch}:${slice}`;
 const sliceDomId = (batch, slice) => 'slice-' + String(sliceKey(batch,slice)).replace(/[^a-zA-Z0-9_-]/g, char => '_' + char.charCodeAt(0).toString(16));
-const sliceProgress = slice => Number.isFinite(slice.progress) ? slice.progress : statusInfo(slice.status).key === 'done' ? 100 : 0;
+const sliceProgress = slice => boardModel.sliceState(slice) === 'done' ? 100 : Math.min(99, slice.progress ?? 0);
 function sliceDetail(id, slice, dom) {
   const key = sliceKey(id,slice.id);
   const tasks = slice.tasks ?? [], skills = slice.skills ?? [], files = slice.files ?? [];
@@ -1017,20 +1055,21 @@ function sliceDetail(id, slice, dom) {
   const output = slice.output;
   return `<div class="slice-detail" id="${dom}-detail">
     ${tasks.length ? `<div><h4>Tasks</h4><ul class="slice-tasks">${tasks.map(task =>
-      `<li>${icon(statusInfo(task.status).key,false,14)}<span>${esc(task.label)}</span></li>`).join('')}</ul></div>` : ''}
+      `<li>${icon(statusInfo(task.status).key,false,14)}<span>${esc(task.label)}${task.status === 'pending' && task.deferredReason ? ` · Deferred. ${esc(task.deferredReason)}` : ''}</span></li>`).join('')}</ul></div>` : ''}
     ${skills.length ? `<div><h4>Skills planned and verified</h4><div class="skill-pills" role="group" aria-label="Skills for ${esc(slice.id)}">${skills.map((skill, index) => {
       const status = statusInfo(skill.status).key;
-      return `<button type="button" class="skill-pill ${status}" id="${dom}-skill-${index}" data-slice-skill="${esc(key)}" data-skill-index="${index}" aria-pressed="${picked === skill}" title="${esc(statusInfo(status).label)}${skill.evidence ? ' · select for the evidence' : ''}">${status === 'done' ? '✓ ' : ''}${esc(skill.name)}</button>`;
-    }).join('')}</div>${picked ? `<p class="skill-evidence" aria-live="polite"><strong>${esc(picked.name)} · ${esc(statusInfo(picked.status).label)}.</strong> ${esc(picked.evidence || 'No evidence recorded yet.')}</p>` : ''}</div>` : ''}
+      const label = status === 'pending' && skill.unverifiedReason ? 'Unverified' : statusInfo(status).label;
+      return `<button type="button" class="skill-pill ${status}" id="${dom}-skill-${index}" data-slice-skill="${esc(key)}" data-skill-index="${index}" aria-pressed="${picked === skill}" title="${esc(label)}${skill.evidence ? ' · select for the evidence' : ''}">${status === 'done' ? '✓ ' : ''}${esc(skill.name)}${label === 'Unverified' ? ' · unverified' : ''}</button>`;
+    }).join('')}</div>${picked ? `<p class="skill-evidence" aria-live="polite"><strong>${esc(picked.name)} · ${esc(picked.status === 'pending' && picked.unverifiedReason ? 'Unverified' : statusInfo(picked.status).label)}.</strong> ${esc(picked.evidence || picked.unverifiedReason || 'No evidence recorded yet.')}</p>` : ''}</div>` : ''}
     ${files.length ? `<div><h4>Files created or changed</h4><ul class="slice-files">${files.map(file => `<li><code>${esc(file)}</code></li>`).join('')}</ul></div>` : ''}
     ${output?.summary ? `<div class="slice-output"><strong>Proof</strong><p>${esc(output.summary)}</p>${output.command ? `<code>${esc(output.command)}</code>` : ''}${output.url ? dashboardLink(output.url,'Open the record ↗','chip','') : ''}</div>` : ''}
   </div>`;
 }
 function sliceCard(id, slice) {
-  const key = sliceKey(id,slice.id), open = view.openSlices.has(key), status = statusInfo(slice.status).key;
+  const key = sliceKey(id,slice.id), open = view.openSlices.has(key), status = boardModel.sliceState(slice);
   const dom = sliceDomId(id,slice.id), progress = sliceProgress(slice);
   const skills = slice.skills ?? [];
-  const verified = skills.filter(skill => statusInfo(skill.status).key === 'done').length;
+  const verified = skills.filter(skill => statusInfo(skill.status).key === 'done' && skill.evidence?.trim()).length;
   return `<li class="slice-card ${status}"><button type="button" class="slice-toggle" id="${dom}" data-slice-toggle="${esc(key)}" aria-expanded="${open}" aria-controls="${dom}-detail">
       ${icon(status)}<span class="slice-id">${esc(slice.id)}</span>
       <span class="slice-title"><strong>${esc(slice.name)}</strong>${slice.summary ? `<small>${esc(slice.summary)}</small>` : ''}</span>
@@ -1041,9 +1080,9 @@ function slicePlan(batch) {
   const slices = batch.slices ?? [];
   if (!slices.length) return '';
   const id = batchId(batch);
-  const done = slices.filter(slice => statusInfo(slice.status).key === 'done').length;
+  const done = slices.filter(slice => boardModel.sliceState(slice) === 'done').length;
   const skills = slices.flatMap(slice => slice.skills ?? []);
-  const verified = skills.filter(skill => statusInfo(skill.status).key === 'done').length;
+  const verified = skills.filter(skill => statusInfo(skill.status).key === 'done' && skill.evidence?.trim()).length;
   const allOpen = slices.every(slice => view.openSlices.has(sliceKey(id,slice.id)));
   return `<section class="slice-plan" id="slice-plan" aria-labelledby="slice-plan-title">
     <div class="slice-plan-head"><h3 id="slice-plan-title">Full Plan &amp; Slices</h3>
@@ -1098,7 +1137,7 @@ function statusEntries(key) {
     const id = batchId(batch);
     if (batchState(batch) === key) rows.push({group:'Workstreams', title:batch.name, sub:batchLabel(batch), jump:{batch:id}});
     for (const slice of batch.slices ?? []) {
-      if (is(slice.status)) rows.push({group:'Slices', title:`${slice.id} · ${slice.name}`, sub:batchLabel(batch), jump:{batch:id, slice:slice.id}});
+      if (is(boardModel.sliceState(slice))) rows.push({group:'Slices', title:`${slice.id} · ${slice.name}`, sub:batchLabel(batch), jump:{batch:id, slice:slice.id}});
       for (const task of slice.tasks ?? []) if (is(task.status)) rows.push({group:'Tasks', title:task.label, sub:`${batchLabel(batch)} · ${slice.id}`, jump:{batch:id, slice:slice.id}});
     }
     for (const section of batch.sections ?? []) for (const task of section.tasks ?? []) {
@@ -1261,6 +1300,7 @@ $('#live-sync-body').addEventListener('toggle', event => {
   else view.openLeases.delete(index);
 }, true);
 function applyLiveSync(data) {
+  if (!data?.enabled && !liveSync?.enabled) return;
   const next = JSON.stringify(data ?? null);
   if (next === JSON.stringify(liveSync)) return;
   liveSync = data;
@@ -1271,9 +1311,13 @@ function applyLiveSync(data) {
   }
 }
 async function refreshLiveSync() {
+  const revision = ++liveRevision;
   try {
     const response = await fetch('/api/live-sync', {cache:'no-store'});
-    if (response.ok) applyLiveSync(await response.json());
+    if (response.ok) {
+      const data = await response.json();
+      if (revision === liveRevision) applyLiveSync(data);
+    }
   } catch {}
 }
 
@@ -1302,14 +1346,14 @@ function batchCards() {
         <div class="batch-links">${issueUrl ? dashboardLink(issueUrl, batch.issue ? `#${batch.issue} ↗` : 'Issue ↗', 'chip') : ''}
         ${prUrl ? dashboardLink(prUrl, 'PR ↗', 'chip') : ''}</div>
       </div>
-      <div class="batch-meta">${stateTag(status)}<span>${batch.progress}% complete</span>${etaTime(batch.eta, status === 'done')}
+      <div class="batch-meta">${stateTag(status)}<span>${boardModel.batchProgress(batch,status)}% complete</span>${etaTime(batch.eta, status === 'done')}
         ${batch.liveDeployment ? deploymentBadge(batch.liveDeployment) : ''}
         ${batch.livePull ? `<span>${esc(batch.livePull.note)}</span>` : ''}
         ${batch.tests ? `<span>${icon('done',true,12)}${esc(batch.tests)}${/^[\d,]+\s*\/\s*[\d,]+$/.test(batch.tests) ? ' checks passing' : ''}</span>` : ''}
         ${Number.isFinite(batch.seconds) && !story ? `<span>${formatDuration(batch.seconds)} test run</span>` : ''}
         ${batch.head ? `<span class="mono" title="Latest checked version">${/^[0-9a-f]{7,40}$/i.test(batch.head) ? 'commit ' : ''}${esc(batch.head)}</span>` : ''}
       </div>
-      ${bar(batch.progress,status)}${story ? '' : steps(batch)}
+      ${bar(boardModel.batchProgress(batch,status),status)}${story ? '' : steps(batch)}
     </header>
     <div class="batch-body" tabindex="0" aria-label="Batch story and tasks" role="region">
       ${drawer(key,batch.explain,batch.name)}${story}${slicePlan(batch)}
@@ -1388,13 +1432,14 @@ function batchPills(ids) {
 // the configured lane color when there is one, otherwise a fixed palette slot by the batch's position.
 function workstreamLanes() {
   const escapePattern = value => String(value).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const positions = new Map(state.batches.map((batch, i) => [batchId(batch), i]));
   const lanes = state.config.timelineLanes ?? state.batches.map(batch => ({
     id:batchId(batch),
     label:batchLabel(batch),
     pattern:[batch.issue && `#${escapePattern(batch.issue)}\\b`,batch.name && escapePattern(batch.name)].filter(Boolean).join('|'),
   }));
   return lanes.map(({id,label,pattern,colorLight,colorDark}, index) => {
-    const slot = state.batches.findIndex(batch => batchId(batch) === String(id));
+    const slot = positions.get(String(id)) ?? -1;
     const [light,dark] = laneColors[(slot >= 0 ? slot : index) % laneColors.length];
     let matcher;
     try { if (pattern) matcher = new RegExp(pattern,'i'); } catch {}
@@ -1405,7 +1450,7 @@ function workstreamLanes() {
   });
 }
 function batchColor(batch) {
-  const lane = workstreamLanes().find(entry => entry.id === batchId(batch));
+  const lane = timelineBatches.find(entry => entry.id === batchId(batch));
   if (lane) return lane.color;
   const [light,dark] = laneColors[Math.max(0,state.batches.indexOf(batch)) % laneColors.length];
   return `light-dark(${light},${dark})`;
@@ -1420,7 +1465,7 @@ function timeline() {
     event.inferred && event.status !== 'blocked' && event.batchIds.length && event.batchIds.every(id => finished.has(id)) ? {...event, status:'done'} : event
   ).sort((a,b) =>
     (Number.isFinite(b.time) ? b.time : -Infinity) - (Number.isFinite(a.time) ? a.time : -Infinity));
-  renderTimelineSelection();
+  pendingPanes.set('timeline', renderTimelineSelection);
   renderLiveHistory();
   if (historyDialog.open) renderHistoryDialog();
 }
@@ -1636,17 +1681,17 @@ timelinePanel.addEventListener('focusin',event => {
 });
 
 function rollout() {
-  const fallbacks = {done:100, building:50, review:80, blocked:25, pending:0};
+  $('#rollout').closest('.panel').hidden = !state.rollout.length;
   $('#rollout').innerHTML = state.rollout.map(step => {
     const {key:status,color} = statusInfo(step.status);
-    const progress = Number.isFinite(step.progress) ? Math.min(100,Math.max(0,step.progress)) : fallbacks[status];
+    const progress = status === 'done' ? 100 : Number.isFinite(step.progress) ? Math.min(99,Math.max(0,step.progress)) : null;
     const key = explainKey('rollout',step.label);
-    const content = `${icon(status)}<strong>${esc(step.label)} ${step.explain ? hint : ''}</strong><span>${progress}%</span>`;
+    const content = `${icon(status)}<strong>${esc(step.label)} ${step.explain ? hint : ''}</strong><span>${progress === null ? statusInfo(status).label : progress + '%'}</span>`;
     const header = step.explain ? `<button type="button" class="rollout-head explain-trigger" ${toggleAttrs(key,step.explain)}>${content}</button>` :
       `<div class="rollout-head">${content}</div>`;
     return `<article class="rollout-item" style="--progress-color:${color}">
       ${header}
-      <div class="bar" role="progressbar" aria-label="${esc(step.label)}" aria-valuenow="${progress}"><span style="width:${progress}%"></span></div>
+      ${progress === null ? '' : bar(progress,status,step.label)}
       ${step.note ? `<p class="rollout-note">${esc(step.note)}</p>` : ''}
       ${drawer(key,step.explain,step.label)}
     </article>`;
@@ -1779,7 +1824,7 @@ $('#how-it-works-panel').addEventListener('click', event => {
 function renderTracer() {
   const {demo,batches} = inventory;
   const total = batches.reduce((count,batch) => count + batch.rows.length,0);
-  const demoRow = demo && batches.find(batch => batch.label === demo.batch)?.rows.find(row => row.id === demo.row);
+  const demoRow = demo && batches.find(batch => [traceKey(batch),batch.label].includes(String(demo.batch)))?.rows.find(row => row.id === demo.row);
   $('#guide-tab-tracer').innerHTML = `Actual Tracer <span class="count">${total}</span>`;
   $('#guide-panel-tracer').innerHTML = `<div class="guide-wrap">
     ${guideHeading('Actual tracer','A tracer turns the approved experience into concrete checks. Select a row to explore what it verifies.')}
@@ -2004,6 +2049,23 @@ function renderLiveHistory() {
     ${latest.length ? `<ol class="hist-mini">${latest.map(event => `<li>${icon(event.status,false,14)}<span><strong>${esc(event.title)}</strong><span class="timeline-batches">${batchPills(event.batchIds)}</span></span>${milestoneTimeTag(event)}</li>`).join('')}</ol>` : '<p class="empty">No milestones yet.</p>'}
     ${timelineEvents.length ? '<button type="button" class="control" id="open-history">Open Full History</button>' : ''}`;
 }
+// Show the next recorded rollout step and the three newest changes without
+// inferring a release date or treating a merged pull request as deployed.
+function renderRecent() {
+  const box = $('#recent');
+  const upcoming = state.rollout.find(step => step.status !== 'done');
+  const latest = timelineEvents.slice(0, 3);
+  box.hidden = !latest.length && !upcoming;
+  box.innerHTML = `${upcoming ? `<button type="button" class="next-step" data-live-jump="rollout">
+      <span class="eyebrow">Next rollout step</span>
+      <strong>${icon(upcoming.status)} ${esc(upcoming.label)}</strong>
+      ${upcoming.explain?.now ? `<span class="next-note">${esc(upcoming.explain.now)}</span>` : ''}
+    </button>` : ''}
+    ${latest.length ? `<header><h2 id="recent-title">Recent changes</h2><button type="button" class="link-btn" id="recent-history" aria-haspopup="dialog">View history</button></header>
+    <ol>${latest.map(event => `<li>${icon(event.status)}<div>${milestoneTimeTag(event)}<p>${esc(event.title)}</p></div></li>`).join('')}</ol>` : ''}`;
+  if (latest.length) box.setAttribute('aria-labelledby','recent-title');
+  else box.removeAttribute('aria-labelledby');
+}
 function renderHistoryDialog() {
   const lanes = [{id:'all',label:'All'}, ...timelineBatches];
   if (!lanes.some(lane => lane.id === view.historyBatch)) view.historyBatch = 'all';
@@ -2018,7 +2080,8 @@ function renderHistoryDialog() {
     </div></li>`).join('') || '<li class="empty">Nothing recorded for this workstream yet.</li>';
 }
 document.addEventListener('click', event => {
-  if (event.target.closest('#open-history')) {
+  if (event.target.closest('#open-history, #recent-history')) {
+    if (event.target.closest('#recent-history')) view.historyBatch = 'all';
     renderHistoryDialog();
     hidePopover();
     historyDialog.showModal();
@@ -2056,6 +2119,7 @@ function renderLiveTabs() {
   let tab = view.liveTab;
   if (!view.liveTabChosen || !has(tab)) tab = has('workstreams') ? 'workstreams' : available[0]?.[0] ?? null;
   view.liveTab = tab;
+  $('.workspace').classList.toggle('streams', tab === 'workstreams');
   const nav = $('#live-tabs');
   withPreservedFocus(() => {
     nav.hidden = !available.length;
@@ -2065,6 +2129,7 @@ function renderLiveTabs() {
     }).join('');
   });
   for (const [key] of liveTabsDef) $('#live-pane-' + key).hidden = key !== tab;
+  showCurrentPane();
   syncHash();
 }
 function selectLiveTab(key, focus = false) {
@@ -2097,7 +2162,8 @@ function refreshGuideTopics() {
   ];
   for (const [topic, available, renderTopic] of topics) {
     $('#guide-tab-' + topic).hidden = !available;
-    if (available) renderTopic();
+    if (available) pendingPanes.set(topic, renderTopic);
+    else pendingPanes.delete(topic);
   }
   $('#tab-glossary').hidden = !inventory.glossary.length;
   $('#tab-guide-group').hidden = leafButtons.filter(button => button.closest('#guide-group')).every(button => button.hidden);
@@ -2122,11 +2188,13 @@ guidePanel.addEventListener('click', event => {
   if (guideKey === 'traceBatch') $('#guide-trace-list').scrollTop = 0;
 });
 
-async function loadGuide() {
+async function loadGuide(data) {
   try {
-    const response = await fetch('/how-it-works.json', {cache:'no-store'});
-    if (!response.ok) throw Error('HTTP ' + response.status);
-    const data = (await response.json()) ?? {};
+    if (!data) {
+      const response = await fetch('/how-it-works.json', {cache:'no-store', signal:AbortSignal.timeout(8000)});
+      if (!response.ok) throw Error('HTTP ' + response.status);
+      data = (await response.json()) ?? {};
+    }
     inventory = {...data};
     for (const key of ['stages','batches','layers','findings','glossary']) {
       inventory[key] = Array.isArray(data[key]) ? data[key] : [];
@@ -2145,11 +2213,10 @@ async function loadGuide() {
     $('#glossary-categories').innerHTML = categories.map(category =>
       `<button type="button" data-category="${esc(category)}">${esc(category)}</button>`
     ).join('');
-    renderGlossary();
+    pendingPanes.set('glossary', renderGlossary);
     if (state) syncSliceButton();
     $('#guide-load').hidden = true;
     refreshGuideTopics();
-    renderLiveBugs();
     for (const link of document.querySelectorAll('.glossary-link')) link.hidden = !inventory.glossary.length;
     return true;
   } catch {
@@ -2160,7 +2227,6 @@ async function loadGuide() {
     guideReady = true;
     renderLiveTabs();
     syncTabs();
-    revealLinkedRow();
   }
 }
 // A deep-linked trace row opens on first load and scrolls into view once.
@@ -2262,6 +2328,19 @@ function updateOwnerSend() {
 }
 
 $('#overview-panel').addEventListener('click', event => {
+  if (event.target.closest('#progress-toggle')) {
+    showBreakdown = !showBreakdown;
+    $('#progress-toggle').setAttribute('aria-expanded', String(showBreakdown));
+    const panel = $('#progress-breakdown');
+    panel.hidden = !showBreakdown;
+    if (showBreakdown) panel.innerHTML = progressBreakdown();
+    return;
+  }
+  const openSlice = event.target.closest('[data-open-slice]');
+  if (openSlice) {
+    jumpTo({batch:openSlice.dataset.inBatch,slice:openSlice.dataset.openSlice});
+    return;
+  }
   if (event.target.closest('#wheel-attention')) {
     const target = $('#owner-items .responder-input') ?? $('#waiting-on-you');
     target.focus({preventScroll:true});
@@ -2951,18 +3030,19 @@ document.addEventListener('keydown', event => {
 /* ───────── Live connection: event stream first, polling as fallback ───────── */
 let sse = null, sseLive = false, sseWasOpen = false, conn = 'connecting';
 const connCopy = {
-  live:['Live','Live: the board server pushes every change instantly'],
+  live:['Connected','Receiving changes from the local board server'],
   polling:['Polling','Polling every 4 seconds while the live stream is unavailable'],
   offline:['Offline','Cannot reach the board server. Retrying.'],
   connecting:['Connecting','Connecting to the board server'],
 };
 function markUpdated() {
   const [label] = connCopy[conn];
-  const clock = lastUpdate && conn !== 'offline' ? new Date(lastUpdate).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'}) : '';
-  $('#updated').innerHTML = `${esc(label)}${clock ? `<span class="control-label"> · ${esc(clock)}</span>` : ''}`;
+  const archived = state?.config.snapshotAt && conn === 'live';
+  $('#updated').textContent = archived ? 'Snapshot' : label;
+  $('#conn-status').classList.toggle('snapshot', Boolean(archived));
+  $('#conn-status').setAttribute('aria-label', archived ? 'Saved project snapshot' : label);
 }
 function setConn(mode) {
-  const changed = conn !== mode;
   conn = mode;
   $('#conn-dot').className = 'dot conn ' + mode;
   $('#conn-status').title = connCopy[mode][1];
@@ -2985,21 +3065,20 @@ function connectEvents() {
       if (sseWasOpen) setTimeout(connectEvents, 10000);
     }
   });
-  sse.addEventListener('state', async event => {
-    const data = parseEvent(event);
-    if (!data) return;
-    const payload = data.batches || data.config ? data : data.state ?? data;
-    try { await ingestState(JSON.stringify(payload)); } catch (error) { $('#error').textContent = 'Could not apply a live update. ' + error.message; }
+  sse.addEventListener('state', event => {
+    ++stateRevision;
+    queueUpdate(() => ingestState(event.data));
   });
-  sse.addEventListener('guide', async event => {
+  sse.addEventListener('guide', event => queueUpdate(async () => {
     const data = parseEvent(event);
-    if (!state || !await loadGuide()) return;
-    if (Number.isFinite(data?.guide_mtime)) guideVersion = data.guide_mtime;
+    if (!state || !data || data.guide_mtime === guideVersion && guideVersion !== undefined) return;
+    if (!await loadGuide(data)) return;
+    guideVersion = data.guide_mtime;
     render(JSON.parse(snapshot), true);
-  });
+  }));
   sse.addEventListener('live', event => {
     const data = parseEvent(event);
-    if (data) applyLiveSync(data);
+    if (data) { ++liveRevision; applyLiveSync(data); }
   });
   sse.addEventListener('reload', event => reloadPreservingView(parseEvent(event) ?? {}));
 }
@@ -3011,7 +3090,11 @@ function render(next, guideChanged) {
   };
   next = boardModel.overlayLiveSync(next,liveSync,inventory);
   const previous = state;
-  const changed = (...keys) => !previous || keys.some(key => JSON.stringify(previous[key]) !== JSON.stringify(next[key]));
+  const dirty = new Map();
+  const changed = (...keys) => !previous || keys.some(key => {
+    if (!dirty.has(key)) dirty.set(key, previous[key] !== next[key] && JSON.stringify(previous[key]) !== JSON.stringify(next[key]));
+    return dirty.get(key);
+  });
   const focusId = document.activeElement?.id;
   const hoverId = popoverTrigger?.id;
   const pointer = popoverX;
@@ -3019,31 +3102,39 @@ function render(next, guideChanged) {
   if (changed('config')) renderConfig(previous);
   if (changed('config','allowedGithubOwners') && inventory?.stages.length && $('#guide-stage-detail')) renderStageDetail();
   if (changed('needs_owner','owner_replies')) renderOwner();
-  if (changed('batches')) {
+  if (changed('batches', 'config')) {
     if (view.batch !== 'all' && !state.batches.some(batch => batchId(batch) === view.batch)) {
       // Older links named a batch by its issue number; keep them working.
       const named = state.batches.find(batch => batch.issue != null && String(batch.issue) === view.batch);
-      const first = named ?? state.batches.find(batch => batch.progress < 100) ?? state.batches[0];
+      const first = named ?? state.batches.find(batch => batchState(batch) !== 'done') ?? state.batches[0];
       view.batch = first ? batchId(first) : 'all';
     }
-    renderBatchFilters();
   }
   if (guideChanged || changed('batches','quality','brief','needs_owner','milestones','rollout','fleet','state_mtime')) brief();
   if (guideChanged || changed('batches','quality')) {
     overview();
     $('#batch-summary').innerHTML = batchSummaries('overview-summary-');
   }
-  if (guideChanged || changed('batches','models','quality','config','allowedGithubOwners')) batchCards();
-  if (guideChanged || changed('batches','quality','dag_explain','config')) graph();
-  if (guideChanged || changed('ci','quality','config')) charts();
-  if (guideChanged || changed('batches','quality')) renderLiveBugs();
-  if (changed('fleet','models','allowedGithubOwners')) fleet();
-  if (changed('milestones','batches','config')) timeline();
+  if (guideChanged || changed('batches','models','quality','config','ci','allowedGithubOwners')) {
+    pendingPanes.set('batches', () => { renderBatchFilters(); batchCards(); });
+  }
+  if (guideChanged || changed('batches','quality','dag_explain','config')) pendingPanes.set('deps', graph);
+  if (guideChanged || changed('ci','quality','config','fleet','models','allowedGithubOwners')) {
+    pendingPanes.set('fleet', () => { charts(); fleet(); });
+  }
+  if (guideChanged || changed('batches','quality')) pendingPanes.set('bugs', renderLiveBugs);
+  if (guideChanged || changed('milestones','batches','config','quality')) timeline();
+  if (!guideChanged && changed('trace_results') && inventory && !$('#guide-tab-tracer').hidden) {
+    pendingPanes.set('tracer', renderTracer);
+  }
   if (changed('rollout','rollout_caption')) rollout();
+  if (changed('rollout','milestones','batches','config')) renderRecent();
   if (changed('batches','config')) syncSliceButton();
   if (!previous) renderLiveSync();
   if (explorer.open && changed('batches','fleet')) renderStatusExplorer();
-  renderLiveTabs();
+  if (guideChanged || changed('batches','quality','config','rollout','milestones')) renderLiveTabs();
+  else showCurrentPane();
+  revealLinkedRow();
   if (focusId && document.activeElement.id !== focusId) document.getElementById(focusId)?.focus({preventScroll:true});
   if (hoverId && !popoverTrigger?.isConnected) {
     hidePopover();
@@ -3055,7 +3146,15 @@ function render(next, guideChanged) {
   }
 }
 
-let loading = false, lastUpdate = 0;
+// Serialize updates across an asynchronous first guide load. A slow fallback read
+// cannot replace newer work already delivered by the event stream.
+let loading = false, stateRevision = 0, liveRevision = 0, updates = Promise.resolve();
+function queueUpdate(update) {
+  updates = updates.then(update).catch(error => {
+    $('#error').textContent = 'Could not apply an update. ' + error.message;
+  });
+  return updates;
+}
 function reloadPreservingView(next = {}) {
   if (ownerDialog.open && openDecision?.saving) return false;
   const dashboardView = {
@@ -3079,7 +3178,8 @@ function reloadPreservingView(next = {}) {
 async function ingestState(raw) {
   boardModel ??= await boardModelReady;
   const stateChanged = raw !== snapshot;
-  const next = JSON.parse(raw);
+  const decoded = JSON.parse(raw);
+  const next = decoded.batches || decoded.config ? decoded : decoded.state ?? decoded;
   if (stateChanged) {
     const htmlChanged = htmlVersion > 0 && Number.isFinite(next.html_mtime) &&
       next.html_mtime !== htmlVersion && next.html_mtime !== history.state?.dashboardHtmlReloaded;
@@ -3095,7 +3195,8 @@ async function ingestState(raw) {
   if (guideChanged) guideVersion = nextGuideVersion;
   if (stateChanged || guideChanged) {
     render(next,guideChanged);
-    snapshot = raw;
+    if (!snapshot) performance.mark('board-ready');
+    snapshot = next === decoded ? raw : JSON.stringify(next);
     if (restored && history.state?.dashboardView) {
       if (restored.tab === view.tab) $('#'+view.tab+'-panel').scrollTop = restored.scroll ?? 0;
       if ($('.batch-body')) $('.batch-body').scrollTop = restored.tasksY ?? 0;
@@ -3104,7 +3205,6 @@ async function ingestState(raw) {
       history.replaceState({...history.state,dashboardView:null},'');
     }
   }
-  lastUpdate = Date.now();
   if (!sseLive) setConn('polling');
   else markUpdated();
   $('#error').textContent = '';
@@ -3112,11 +3212,14 @@ async function ingestState(raw) {
 async function refresh() {
   if (loading) return;
   loading = true;
+  const revision = stateRevision;
   try {
-    const response = await fetch('/api/state', {cache:'no-store'});
+    const response = await fetch('/api/state', {cache:'no-store', signal:AbortSignal.timeout(8000)});
     if (!response.ok) throw Error('HTTP ' + response.status);
-    await ingestState(await response.text());
+    const raw = await response.text();
+    if (revision === stateRevision) await queueUpdate(() => ingestState(raw));
   } catch (error) {
+    if (revision !== stateRevision) return;
     $('#error').textContent = 'Could not refresh state. ' + error.message;
     setConn('offline');
   } finally {
@@ -3217,7 +3320,8 @@ document.addEventListener('click', event => {
     $('#live-tabs').scrollIntoView({block:'start'});
     return;
   }
-  if (event.target.closest('[data-worker-jump]')) { selectTab('fleet'); return; }
+  const workerJump = event.target.closest('[data-worker-jump]');
+  if (workerJump) { jumpTo({worker:explainKey('worker',workerJump.dataset.workerJump)}); return; }
   if (event.target.closest('[data-brief-more]')) {
     preference('briefNotes','open');
     brief();
@@ -3329,7 +3433,7 @@ systemTheme.addEventListener('change', () => {
 updateThemeButton();
 narrow.addEventListener('change', () => {
   hidePopover();
-  if (state) graph();
+  if (state && view.liveTab === 'deps') graph();
 });
 // Graph and waterfall lay out in real pixels, so redraw them when their panel changes width (including first being shown).
 const widths = new Map();
@@ -3351,17 +3455,22 @@ $('#brief').addEventListener('click', event => {
 });
 $('#refresh').addEventListener('click', refresh);
 setInterval(() => {
-  document.querySelectorAll('[data-start]').forEach(time => time.textContent = timer(time.dataset.start));
+  if (document.hidden) return;
+  if (view.tab === 'fleet') document.querySelectorAll('[data-start]').forEach(time => time.textContent = timer(time.dataset.start));
   tickLineage();
 }, 1000);
 setInterval(tickBrief, 30_000);
 const boardModelReady = import('/board-model.mjs');
-refresh();
-refreshLiveSync();
 connectEvents();
-// Polling is the fallback: it runs only while the live event stream is down.
+// The stream sends the initial state and live facts. A proxy can accept the
+// connection but buffer that first event, so test for usable data as well.
+function fallback() {
+  if (!snapshot || !sseLive) refresh();
+  if (!sseLive && !liveSync) refreshLiveSync();
+}
+if (sse) setTimeout(fallback, 1200);
+else fallback();
 setInterval(() => {
-  if (sseLive) return;
-  refresh();
+  if (!sseLive || !snapshot || guideVersion === undefined) refresh();
 }, 4000);
 setInterval(() => { if (!sseLive) refreshLiveSync(); }, 60_000);

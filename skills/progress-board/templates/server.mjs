@@ -7,18 +7,21 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { blueprintSlug, sameCommit } from './board-model.mjs';
+import { gzip } from 'node:zlib';
+import { blueprintSlug, isIsoTime, sameCommit } from './board-model.mjs';
 
 const exec = promisify(execFile);
 const root = await realpath(dirname(fileURLToPath(import.meta.url)));
 const htmlPath = join(root, 'index.html');
-// The page is three files so the stylesheet and script can be checked and diffed on their own. All are served from here: no network.
-const uiFiles = ['index.html', 'board.css', 'board.js'].map(name => join(root, name));
+const assets = new Set(['board.css', 'board.js', 'board-model.mjs']);
+const uiFiles = ['index.html', ...assets].map(name => join(root, name));
 const statePath = join(root, 'state.json');
 const configPath = join(root, 'config.json');
 const guidePath = join(root, 'how-it-works.json');
 const ownerRepliesPath = join(root, 'owner-replies.json');
 const minimumUiVersion = 8;
+// The verifier's temporary server is a read-only view of the saved board.
+const offline = process.env.DASHBOARD_OFFLINE === '1';
 const port = Number(process.env.DASHBOARD_PORT || ((await readConfig()).port ?? 4718));
 const localHosts = new Set();
 const routes = {
@@ -87,11 +90,6 @@ function githubOwners(config) {
   return owners.filter(owner => typeof owner === 'string' && /^[a-z0-9-]+$/i.test(owner));
 }
 
-function githubLinkPattern(owners) {
-  // Owner names are limited to literal alphanumeric characters and hyphens.
-  return new RegExp(String.raw`^https:\/\/github\.com\/(?:${owners.join('|')})\/(?!\.{1,2}\/)[\w.-]+\/(?:(?:issues|pulls)(?:\/[1-9]\d*)?|(?:pull|actions\/runs)\/[1-9]\d*|commit\/[a-f0-9]{7,40})(?:#[\w-]+)?$`, 'i');
-}
-
 const positiveSeconds = value => Number.isFinite(value) && value > 0 ? value : undefined;
 
 function safePublishedDocsUrl(value) {
@@ -104,7 +102,7 @@ function safePublishedDocsUrl(value) {
 
 function liveSyncOptions(config) {
   const live = config.liveSync;
-  if (!live || typeof live !== 'object') return null;
+  if (offline || config.snapshotAt || !live || typeof live !== 'object' || live.enabled === false) return null;
   const owner = /^[a-z0-9-]+$/i.test(config.githubOwner ?? '') ? config.githubOwner : null;
   const repo = /^(?!\.{1,2}$)[\w.-]+$/.test(config.githubRepo ?? '') ? config.githubRepo : null;
   return {
@@ -449,8 +447,7 @@ function cachedSource(name, key, cacheMs, read) {
   });
 }
 
-async function liveSnapshot() {
-  const config = await readConfig();
+async function liveSnapshot(config) {
   const options = liveSyncOptions(config);
   if (!options) {
     liveCache.clear();
@@ -481,17 +478,15 @@ async function liveSnapshot() {
 async function serveLiveSync(req, res) {
   if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
   if (!isLocalDashboardRequest(req)) return res.writeHead(403).end();
-  try {
-    return res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(await liveSnapshot());
-  } catch {
-    return res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ enabled: false }));
-  }
+  const data = await readConfig().then(liveSnapshot).catch(() => JSON.stringify({ enabled: false }));
+  return res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(data);
 }
 
 function publicConfig(config) {
   const { projectName, title, storagePrefix, githubOwner, githubRepo, dag, timelineLanes } = config;
   return {
     projectName, title, storagePrefix, githubOwner, githubRepo,
+    snapshotAt: isIsoTime(config.snapshotAt) ? config.snapshotAt : undefined,
     ciTargetSeconds: positiveSeconds(config.ciTargetSeconds),
     ciCapSeconds: positiveSeconds(config.ciCapSeconds),
     publishedDocsUrl: safePublishedDocsUrl(config.publishedDocsUrl),
@@ -513,7 +508,7 @@ function rewritePublishedDocs(html, publishedDocsUrl) {
   const base = new URL(safeUrl);
   if (!base.pathname.endsWith('/')) base.pathname += '/';
   return html.replace(/\bhref=(["'])\.\.\/((?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.md)(#[^"'<>]*)?\1/gi,
-    (_, _quote, doc, hash = '') => `href="${htmlAttribute(new URL(doc + hash, base).href)}" target="_blank" rel="noopener"`);
+    (_, _quote, doc, hash = '') => `href="${htmlAttribute(new URL(doc + hash, base).href)}" target="_blank" rel="noopener noreferrer"`);
 }
 
 async function blueprintFile(directory, candidate) {
@@ -584,14 +579,8 @@ async function serveBlueprint(req, res, path) {
         .replace(/<head(?:\s[^>]*)?>/i, head => `${head}${base}<link rel="icon" href="data:,">`);
       body = Buffer.from(await embedBlueprintSvgs(html, directory, file));
     }
-    res.writeHead(200, {
-      'Content-Type': type,
-      'Content-Length': body.length,
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
-    });
-    return res.end(req.method === 'HEAD' ? undefined : body);
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
+    await sendBody(req, res, type, body);
   } catch {
     return res.writeHead(404).end('Blueprint not found');
   }
@@ -602,37 +591,13 @@ function isLocalDashboardRequest(req) {
   return localHosts.has(host) && (!origin || origin === `http://${host}`);
 }
 
-async function openUrl(req, res) {
+// Older clients may still post links. Only the owner's browser can open them.
+function openUrl(req, res) {
+  req.resume();
   if (req.method !== 'POST') return res.writeHead(405, { Allow: 'POST' }).end();
-  const contentType = req.headers['content-type'];
   if (!isLocalDashboardRequest(req)) return res.writeHead(403).end();
-  if (contentType?.split(';')[0].trim().toLowerCase() !== 'application/json') return res.writeHead(415).end();
-
-  let url;
-  try {
-    let body = '';
-    req.setEncoding('utf8');
-    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-      body += chunk;
-      if (body.length > 2048) {
-        req.resume();
-        return res.writeHead(413).end();
-      }
-    }
-    url = JSON.parse(body)?.url;
-  } catch {
-    return res.writeHead(400).end();
-  }
-  if (typeof url !== 'string' || url !== url.trim()) return res.writeHead(400).end();
-  try {
-    const owners = githubOwners(await readConfig());
-    if (!owners.length || !githubLinkPattern(owners).test(url)) return res.writeHead(400).end();
-  } catch {
-    return res.writeHead(500).end();
-  }
-  const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'rundll32.exe' : 'xdg-open';
-  const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url];
-  execFile(command, args, { timeout: 5000 }, error => res.writeHead(error ? 500 : 204).end());
+  if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return res.writeHead(415).end();
+  return res.writeHead(400).end();
 }
 
 async function readJsonBody(req, maxBytes, measure = body => body.length) {
@@ -761,6 +726,7 @@ function parseThreadDelivery(stdout) {
 
 async function deliverToCoordinator(config, message) {
   const failed = reason => ({ delivered: false, delivery_error: reason });
+  if (config.snapshotAt) return failed('This board is a historical snapshot. Replies stay local.');
   const threadId = await resolveCoordinatorThreadId(config);
   if (!threadId || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,255}$/.test(threadId)) {
     return failed('The coordinator thread is not configured.');
@@ -930,6 +896,17 @@ async function ownerReply(req, res) {
   }
 }
 
+// Read through one handle. An atomic update must never pair the old contents with the new timestamp.
+async function readStamped(file) {
+  const handle = await open(file);
+  try {
+    const [raw, { mtimeMs }] = await Promise.all([handle.readFile('utf8'), handle.stat()]);
+    return { data: JSON.parse(raw), mtimeMs };
+  } finally {
+    await handle.close();
+  }
+}
+
 async function dashboardBody(req, path, file) {
   if (path === '/') {
     const handle = await open(htmlPath);
@@ -947,15 +924,13 @@ async function dashboardBody(req, path, file) {
     }
   }
   if (path === '/api/state') {
-    const [raw, mtimeMs, stateMtime, guideMtime, replies, config] = await Promise.all([
-      readFile(file, 'utf8'),
+    const [{ data: state, mtimeMs: stateMtime }, mtimeMs, guideMtime, replies, config] = await Promise.all([
+      readStamped(file),
       uiMtime(),
-      optionalMtime(file),
       optionalMtime(guidePath),
       isLocalDashboardRequest(req) ? readOwnerReplies() : [],
       readConfig(),
     ]);
-    const state = JSON.parse(raw);
     return JSON.stringify({
       ...state,
       config: publicConfig(config),
@@ -984,6 +959,7 @@ let watchedLeases;
 function writeEvent(res, event, json) {
   const last = eventClients.get(res)?.sent;
   if (!last || res.writableEnded || res.destroyed || (event !== 'reload' && last.get(event) === json)) return;
+  if (event === 'live' && !last.has('state')) return;
   if (res.writableLength > 2 * 1024 * 1024) return res.destroy();
   last.set(event, json);
   res.write(`event: ${event}\ndata: ${json}\n\n`);
@@ -1008,6 +984,7 @@ async function serveLineageSession(req, res) {
   try {
     if (!validThreadSessionId(id)) return fail(400, 'invalid_id');
     const config = await readConfig();
+    if (offline || config.snapshotAt || config.liveSync?.enabled === false) return fail(404, 'not_found');
     const state = await readOptional(statePath, '{}').then(raw => JSON.parse(raw) ?? {}).catch(() => ({}));
     const tracked = trackedThreadIds(state);
     const t3 = liveSyncOptions(config)?.t3;
@@ -1026,11 +1003,16 @@ async function serveLineageSession(req, res) {
   }
 }
 
+// A connected but silent stream suppresses the browser's fallback poll. Let it reconnect and retry.
+function closeEventStreams() {
+  for (const client of eventClients.keys()) client.end();
+}
+
 function debounceEvent(event, refresh) {
   clearTimeout(eventTimers.get(event));
   eventTimers.set(event, setTimeout(() => {
     eventTimers.delete(event);
-    if (eventClients.size) void refresh().catch(() => {});
+    if (eventClients.size) void refresh().catch(closeEventStreams);
   }, 250));
 }
 
@@ -1047,13 +1029,31 @@ function watchPath(path, onChange, onError) {
   }
 }
 
+let liveRead = 0;
+let liveSent = 0;
 async function refreshLive() {
   if (!eventClients.size) return;
-  const options = liveSyncOptions(await readConfig());
+  const read = ++liveRead;
+  const config = await readConfig();
+  if (!eventClients.size || read < liveSent) return;
+  const options = liveSyncOptions(config);
   watchLeases(options?.fileLeasesPath);
-  if (options || [...eventClients.values()].some(({ sent }) => sent.has('live'))) {
-    publishEvent('live', await liveSnapshot());
+  if (!options) {
+    clearInterval(liveTimer);
+    liveTimer = null;
+    liveCache.clear();
+    liveSent = read;
+    // A reconnecting page may still be showing the old overlay.
+    publishEvent('live', '{"enabled":false}');
+    return;
   }
+  // Check the cache between minute boundaries. A board with no live sources needs no periodic reads.
+  liveTimer ??= setInterval(() => void refreshLive().catch(closeEventStreams), 5000);
+  const data = await liveSnapshot(config);
+  // A slow read for the previous coordinator must not overwrite a more recent handoff.
+  if (read < liveSent) return;
+  liveSent = read;
+  publishEvent('live', data);
 }
 
 // A lease change reaches the board as soon as the file is rewritten, not on the next minute tick.
@@ -1074,8 +1074,11 @@ async function refreshState() {
 }
 
 async function refreshGuide() {
-  const guide = JSON.parse(await readOptional(guidePath, '{}'));
-  publishEvent('guide', JSON.stringify(guide));
+  const guide = await readStamped(guidePath).catch(error => {
+    if (error.code === 'ENOENT') return { data: {}, mtimeMs: 0 };
+    throw error;
+  });
+  publishEvent('guide', JSON.stringify({ ...guide.data, guide_mtime: guide.mtimeMs }));
 }
 
 let htmlFingerprint;
@@ -1090,17 +1093,16 @@ async function refreshHtml() {
 }
 
 function startEventWatchers() {
-  void refreshHtml().catch(() => {});
   boardWatcher = watchPath(root, (_, file) => {
     if (!file || file === 'state.json' || file === 'config.json' || file === 'owner-replies.json') {
       debounceEvent('state', refreshState);
     }
     if (!file || file === 'how-it-works.json') debounceEvent('guide', refreshGuide);
-    if (!file || ['index.html', 'board.css', 'board.js'].includes(file)) debounceEvent('reload', refreshHtml);
+    if (!file || file === 'index.html' || assets.has(file)) debounceEvent('reload', refreshHtml);
     if (!file || file === 'config.json' || file === 'state.json') debounceEvent('live', refreshLive);
-  }, () => { boardWatcher = null; });
-  // Check the cache between minute boundaries so a slow poll cannot skip the next minute.
-  liveTimer = setInterval(() => void refreshLive().catch(() => {}), 5000);
+  }, closeEventStreams);
+  if (!boardWatcher) return;
+  void refreshHtml().catch(closeEventStreams);
   keepaliveTimer = setInterval(() => {
     for (const client of eventClients.keys()) {
       if (client.writableLength > 2 * 1024 * 1024) client.destroy();
@@ -1115,6 +1117,8 @@ function stopEventWatchers() {
   htmlFingerprint = undefined;
   clearInterval(keepaliveTimer);
   clearInterval(liveTimer);
+  liveTimer = null;
+  liveSent = ++liveRead;
   leaseWatcher?.close();
   leaseWatcher = null;
   watchedLeases = undefined;
@@ -1125,13 +1129,14 @@ function stopEventWatchers() {
 function serveEvents(req, res) {
   if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
   if (!isLocalDashboardRequest(req)) return res.writeHead(403).end();
+  if (!eventClients.size) startEventWatchers();
+  if (!boardWatcher) return res.writeHead(503).end();
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-store, no-transform',
     'X-Accel-Buffering': 'no',
   });
   res.flushHeaders();
-  if (!eventClients.size) startEventWatchers();
   eventClients.set(res, { request: req, sent: new Map() });
   res.once('close', () => {
     eventClients.delete(res);
@@ -1139,13 +1144,8 @@ function serveEvents(req, res) {
   });
   void (async () => {
     writeEvent(res, 'state', await dashboardBody(req, '/api/state', statePath));
-  })().catch(() => {});
-  void (async () => {
-    const options = liveSyncOptions(await readConfig());
-    if (!eventClients.has(res) || !options) return;
-    watchLeases(options.fileLeasesPath);
-    writeEvent(res, 'live', await liveSnapshot());
-  })().catch(() => {});
+    if (eventClients.has(res)) await refreshLive();
+  })().catch(() => res.end());
 }
 
 // The page runs only its own script and talks only to this server. frame-ancestors is left open: T3 Code shows the board in a drawer.
@@ -1154,6 +1154,41 @@ function pagePolicy(html) {
     `'sha256-${createHash('sha256').update(code).digest('base64')}'`);
   return `default-src 'none'; script-src 'self' ${inline.join(' ')}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; ` +
     "connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'";
+}
+
+const compress = promisify(gzip);
+const assetCache = new Map();
+function acceptsGzip(req) {
+  return (req.headers['accept-encoding'] ?? '').split(',').some(entry => {
+    const [name, quality = '1'] = entry.trim().toLowerCase().split(/\s*;\s*q\s*=\s*/);
+    return name === 'gzip' && Number(quality) > 0;
+  });
+}
+
+// Only the three shared runtime assets may be stored. Validate their content even on a same-time rewrite.
+async function sendBody(req, res, type, body, asset) {
+  res.setHeader('Content-Type', type);
+  res.setHeader('Vary', 'Accept-Encoding');
+  let cached;
+  if (asset) {
+    const tag = 'W/"' + createHash('sha256').update(body).digest('base64url') + '"';
+    cached = assetCache.get(asset);
+    if (cached?.tag !== tag) {
+      cached = { tag };
+      assetCache.set(asset, cached);
+    }
+    res.setHeader('ETag', tag);
+    res.setHeader('Cache-Control', 'private, no-cache');
+    const validators = req.headers['if-none-match']?.split(/\s*,\s*/) ?? [];
+    if (validators.includes(tag) || validators.includes('*')) return res.writeHead(304).end();
+  }
+  if (type !== 'image/png' && Buffer.byteLength(body) >= 2048 && acceptsGzip(req)) {
+    body = cached?.gzip ?? await compress(body, { level: 4 });
+    if (cached) cached.gzip = body;
+    res.setHeader('Content-Encoding', 'gzip');
+  }
+  res.setHeader('Content-Length', Buffer.byteLength(body));
+  res.end(req.method === 'HEAD' ? undefined : body);
 }
 
 const server = createServer(async (req, res) => {
@@ -1168,6 +1203,7 @@ const server = createServer(async (req, res) => {
   }
   if (path.startsWith('/blueprints/')) return serveBlueprint(req, res, path);
   if (path === '/api/open-url') return openUrl(req, res);
+  if (offline && (path === '/api/copy' || path === '/api/owner-reply')) return res.writeHead(403).end();
   if (path === '/api/copy') return copyText(req, res);
   if (path === '/api/owner-reply') return ownerReply(req, res);
   if (path === '/api/lineage-session') return serveLineageSession(req, res);
@@ -1180,14 +1216,13 @@ const server = createServer(async (req, res) => {
   }
   try {
     const body = await dashboardBody(req, path, join(root, route[0]));
-    if (path === '/' && req.method === 'GET'
+    if (!offline && path === '/' && req.method === 'GET'
       && /text\/html/i.test(req.headers.accept ?? '')
       && /Mozilla\/|AppleWebKit\//i.test(req.headers['user-agent'] ?? '')) {
       writeFile(join(root, '.last-viewed.json'), `${JSON.stringify({ opened_at: new Date().toISOString(), port })}\n`).catch(() => {});
     }
-    res.writeHead(200, { 'Content-Type': route[1], 'Cache-Control': 'no-store',
-      ...(path === '/' ? { 'Content-Security-Policy': pagePolicy(body) } : {}) });
-    res.end(req.method === 'HEAD' ? undefined : body);
+    if (path === '/') res.setHeader('Content-Security-Policy', pagePolicy(body));
+    await sendBody(req, res, route[1], body, assets.has(route[0]) ? route[0] : null);
   } catch {
     res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end('Unable to load dashboard');
@@ -1197,7 +1232,7 @@ const server = createServer(async (req, res) => {
 server.on('close', stopEventWatchers);
 function closeServer() {
   stopEventWatchers();
-  for (const client of eventClients.keys()) client.end();
+  closeEventStreams();
   server.close();
 }
 process.once('SIGINT', closeServer);

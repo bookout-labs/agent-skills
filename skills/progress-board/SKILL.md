@@ -1,120 +1,101 @@
 ---
 name: progress-board
-description: "Launch, populate, verify, or maintain a local Progress Board for any project. Use for /progress-board, when starting a /time-warp software build, and at coordinator handoffs or takeovers where a board is in use."
+description: "Create, populate, audit, verify, upgrade or maintain a local Progress Board for any project. Use for /progress-board, when starting a /time-warp software build, and at coordinator handoffs or takeovers where a board is in use."
 ---
 
 # Progress Board
 
-A local page the owner reads in five seconds at drawer width: how far the project is, what is live, what is in flight, what is blocked, and what waits on them. It needs Node and nothing from the network.
+Give the owner a five-second answer at phone width. How far along are we? What can I use? What changed, what is still open, and do I need to act? Every answer should lead to the work or evidence behind it.
 
-`templates/` is the runtime. Shapes, joins and invariants live in `templates/board-contract.json` ([map](templates/board-contract.svg)) and the example JSON files; `verify-board.mjs` enforces them. This file covers only what a check cannot decide.
+Use **one shared runtime**. All projects use the files listed in [the contract](templates/board-contract.json) ([map](templates/board-contract.svg)). Change project data, stories and drawings in the board directory. Make interface, calculation and performance changes in the skill, test them once across boards and upgrade each copy. Avoid per-project HTML, CSS and script forks.
 
-`<skill>` below is this skill's `templates` directory. `<board>` is the board directory.
+In commands, substitute the absolute paths for `<skill>` (this skill's `templates/` directory), `<board>` (a private project directory) and `<manifest>` (the input JSON). Use a free port and Node 24 or later. Serving the page needs no package install or external network. Browser verification has additional requirements below.
 
-## Commands
+## Start with the evidence
 
-| When | Command |
+1. Check the handoff and existing board directory first. Reuse the project's board and port. Run `node <board>/board-update.mjs status` and check the actual merged changes, deployed version, latest tests, open tasks, release steps and owner replies against it. Record the cutoff for a historical report.
+2. Choose one workstream per outcome the owner can recognize. Give it a stable ID and short label, its real gates and a defensible percentage. Keep separate rollout steps for work that still stands between completion and availability. Use the actual project vocabulary, with no invented workers, approvals, dates, timings or proof.
+3. Write one or two short sentences for the headline, ideally under 140 characters, at most 220. Lead with what changed for the user and the next constraint. For example, “Partners can download statements. Scheduled delivery is waiting for your choice of pilot team.” Put detail in linked rows.
+4. Check the links and counts. Each in-flight row should point to the right batch. Link each release, finding and decision to its supporting record where available. Use `issue_url` and `pr_url` for work outside `config.githubRepo`. A matching issue number in another repository proves nothing.
+
+## Create and serve
+
+Use [the small manifest](examples/manifest.json) as a starting shape. [Settings](templates/config.example.json), [project records](templates/state.example.json) and [the guide](templates/how-it-works.example.json) show a fuller fictional project. Keep its sample facts out of real boards.
+
+| Manifest field | Supply |
 |---|---|
-| Create a board (private directory, outside public source control) | `node <skill>/init-board.mjs --dir <board> --project "<Name>" --port <port> [--mode time-warp] [--manifest <manifest.json>]` |
-| Serve it (macOS user service; repeat to reuse) | `node <skill>/board-service.mjs start --dir <board> --port <port>` |
-| See what the owner sees and what has drifted | `node <board>/board-update.mjs status` |
-| Save what GitHub and T3 already show | `node <board>/board-update.mjs sync` |
-| Change one thing | `node <board>/board-update.mjs --help` lists every command and flag |
-| Prove it | `node <skill>/verify-board.mjs --dir <board>` |
-| Adopt a newer runtime | `node <skill>/init-board.mjs upgrade --dir <board>` |
-
-A manifest holds the project's current `config`, `state`, `guide` and optional `blueprints`; use the example files as shape references and the project's records as evidence. A board made without one starts with a single pending workstream: fill it before reporting an active project, and leave timing and proof empty until a run has happened.
-
-Open the drawer with `preview_status`, then `preview_open(target: { kind: "environment-port", port: <port> }, open: true)`. Share `http://localhost:<port>/` for a separate browser.
-
-## Keep it true
-
-`status` is the loop. It prints the wheel, what is still open, and every place the board disagrees with the work, each with the command that fixes it:
-
-- **Blocked** and **running late** are what the owner sees as call-outs in the hero.
-- **Readout out of step**: active work the written readout omits, work it still lists in flight after it finished, updates logged since it was written, or a readout more than a day old. The board marks such a readout "May be out of date" with its date and age, and adds the omitted work itself. Fix it rather than leaving the mark.
-- **Missing estimates**: active work without an `eta`.
-
-Run `status` before every handoff, after every merge, and whenever the owner is about to look. Aim for `clean`.
-
-- Write the readout with `set-brief` at launch and handoff. Between those, `set-brief --merge` changes only what you pass: a row with an existing title is replaced where it stands, `--drop <title part>` removes a row, and `--merge` alone re-stamps a readout that is still true.
-- Change `now` in the same command that changes a status (`set-gate --now`, `set-task --now`). A merged batch that still says "waiting on review" is the most common defect.
-- Give every active batch and job an `eta` and move it when the estimate moves. A passed estimate left in place misleads more than none.
-- `sync` writes merged and opened pull requests and tracked job statuses into `state.json`. The page already overlays them live; `sync` makes them survive a restart and reach the Command Board.
-- An update that fails validation leaves `state.json` untouched. `--force` skips the consistency check and should stay rare.
-
-## What the owner reads
-
-These are judgment calls no validator makes.
-
-- **Live** means a person can use it today where they work. Merged is not live. Live in the engine with the screen unmerged is in flight; say which half is live.
-- **The headline** is one or two sentences a partner could repeat to the other partner. The board shows all of it, so a long one pushes everything else down.
-- **Waiting on you** is for things only the owner can do. Yes-or-no decisions go in `needs_owner` cards (`set-owner-ask`) and join the same list. Clear a card once it is acted on.
-- **Name a batch for what it gives people**: "Save guidance from a workspace chat", not a version tag. Put the handle people say aloud in `batch.label`.
-- **No commit hashes, run IDs or internal codes** in anything read first: batch names, `explain` fields, rollout and milestone labels, fleet titles, the readout, decision titles. Pull request numbers are fine; they are links. Hashes belong in `batch.head`, task `note` and decision `facts`.
-- **Use the owner's words** for places and steps. Do not name the database vendor, CI provider or reviewer model where "the database", "the tests" or "an independent reviewer" will do.
-- **`explain: { what, why, now }`** goes on every batch, section, task, active fleet job, rollout step and non-batch map node. `what` and `why` rarely change; `now` changes with the status, and a finished item says what happened in the past tense.
-- **Milestones** are one plain sentence; text after `→` is shown as what it unlocked.
-- **Review catches** (`findings[]`) read as a short story: what could have gone wrong for a partner, who caught it, what changed, how it was checked.
-- **The Guide** names real tools, counts and links. "Every test passes" teaches nothing. Give the Glossary the 10 to 14 terms the owner sees on the board.
-- **Progress is never typed in to look good.** The wheel averages `batch.progress`, caps a batch at 99 until every gate is done, and reads 100% only when every batch and every rollout step is done. Represent active work as a batch so the wheel cannot sit at 100% while something is still in flight.
-
-`validate --strict` prints `note:` lines for copy that looks stale or carries a hash. Clear them before handing off.
-
-## Handoff and takeover
-
-A coordinator taking over a project loads its board without being asked.
-
-- **Outgoing:** run `status`, fix what it lists, and record `<board>` and `<port>` in the handoff note and the successor's launch prompt.
-- **Incoming, first actions:** write the new T3 thread ID to the configured `coordinatorThreadFile`; run `board-service.mjs start`; run `board-update.mjs set-seat --seat <seat>`; open the board first with `preview_open`, and confirm `visible === true` with a `tabId`. A thread that boots in the background re-checks on its first turn.
-- A project without a board gets one here.
-
-## Owner rulings the runtime keeps
-
-A redesign may restyle these. It may not drop them. The verifier checks each at 1440×900, 420×800 and 390×844, in Light and Dark.
-
-- **The progress wheel sits beside the "Where things stand" headline, above Live for partners, In flight and Waiting on you.** It is the first thing the owner looks at, and they asked for it back by name after one redesign removed it. An amber `!` on its rim appears exactly when something waits on them.
-- **Status colors carry meaning and nothing else uses them**: blue building, green done, purple in review, orange or yellow waiting, red blocked. Batch identity colors stay off that spectrum (rose, blush, taupe, pewter, magenta, cocoa).
-- **Nothing loads from the network.** No web fonts, no CDN. The page's policy lets it reach only the board.
-- **Every external link is a real `<a target="_blank" rel="noopener noreferrer">`.** A click routed through the server would open on the machine running the board, not the owner's phone. `/api/open-url` remains only to refuse.
-- **Mounted Blueprints follow the board theme with no white flash in Dark.** Each drawing posts `{ type: 'foreman-ready' }` to its parent on load and applies `theme` from `foreman-live` messages of its own origin to `document.documentElement.dataset.theme` and `style.colorScheme`. The scaffolder's viewer does this; a hand-built drawing must too.
-- **The Command Board reads this board's API and `board-model.mjs`.** Fields and endpoints are only ever added.
-
-## Optional parts
-
-Each is off until its data exists. Shapes are in the contract and `state.example.json`, `config.example.json` and `how-it-works.example.json`.
-
-- **Blueprints** (`config.blueprints[]`, files under `<board>/blueprints/<slug>/`): drawings a non-engineer can read. Label boxes with what the user sees and arrows with what happens next; no file paths, identifiers or status codes; three short cards under each drawing (what happens, why it matters, how edge cases are protected).
-- **Batch stories** (`how-it-works.json` `batchStories`, `phaseDefinitions`): the Before/After story, gauges and phase breakdown on each batch. Write one for every batch.
-- **Slices** (`batches[].slices[]`): the full plan inside a batch, with tasks, verified skills, files and proof. Mark a skill done only with evidence.
-- **Time-Warp tracer** (`guide.batches`, `guide.demo`, `state.trace_results`): expected trace rows and observed outcomes.
-- **Live sync** (`config.liveSync`): the production release, recent pull requests with checks, file leases grouped by holder, and the coordinator's T3 workers. With `coordinatorThreadFile` set, workers the coordinator has delegated appear on their own; `fleet[].threadId` tracks one explicitly. Keep worker titles and status lines free of private records.
-- **Multi-repo boards**: set `issue_url` and `pr_url` on any batch outside `config.githubRepo`, or its links point at the wrong repository.
-
-## Decisions
-
-A `needs_owner` card shows its options as numbered answers. The owner picks one (or presses its digit), adds a note if they want, and sends; `W` jumps to the first card. The server relays the reply to the active coordinator thread and saves a receipt in `<board>/owner-replies.json`. A reply the coordinator did not receive stays saved, says why, and offers **Send again** and **Copy reply**.
-
-## Verify
+| `state` | `batches`, optional authored `brief`, `needs_owner`, rollout, milestones, jobs, quality and measured results. A raw state file must be wrapped inside `state`. |
+| `config` | Project settings, repository, timeline, optional dependency graph and sources. For an archive set `snapshotAt` to the original ISO timestamp and `liveSync.enabled` to false. Preserve the old readout date and move historical questions into history. |
+| `guide` | Phase definitions, stories, findings, glossary and any expected walkthrough rows. The generator can derive a basic guide from the supplied work. Replace generic entries with project-specific examples. |
+| `blueprints` | An array of mounts with a unique `slug`, `label` and either an approved viewer folder `dir` or a `diagrams` array. Paths resolve relative to the manifest. Use only reviewed local files. |
 
 ```bash
-node <skill>/verify-board.mjs --dir <board>          # a board
-node <skill>/verify-board.mjs --dir <skill>          # the template, on its example data
+node <skill>/init-board.mjs --dir <board> --project "<Name>" --port <port> --manifest <manifest> --verify
 ```
 
-Report the exact pass count. Require zero failures, zero skipped checks and no `note:` in the `Strict data contract` row. The verifier starts its own loopback server; `--url http://127.0.0.1:<port>` checks a running one instead and fails if that server is on an older runtime than the directory.
+For a Time Warp software build, add `--mode time-warp`. Mount the committed drawing directory with `dir`, keep the real `guide.batches` rows and `guide.demo` keyed to that work, and add observed `state.trace_results` only after a run. Follow the Time Warp stops for the drawing, expected trace and review. Add an owner decision at each stop. For Gate 1, use `gate1-<first 12 hex of commit>` as the card ID and include a title and summary. Open the newly mounted board for the owner before running `tw check-gate1 <drawing> --at <commit> --board <board>`. Follow the software build instructions for approval. Update at every gate, dispatch, review and pull request.
 
-Browser checks use Playwright when it is installed beside the verifier or named by `BOARD_PLAYWRIGHT=<path to the playwright package>`, and local Chrome otherwise. The WebKit Blueprint check needs Playwright; without it that row is skipped, which does not meet the bar.
+Without a manifest the command makes a planning board with one pending deliverable. Replace it before reporting active work. Without an authored brief the generator derives status from the current work. It calls completed work **Finished**. An authored release list is required for **Live for partners**.
 
-Then read the first screen at 420×800 against what you know is true today. Passing checks do not make a stale readout honest; `status` and your own eyes do.
+Creation validates in a staging directory. `--verify` also runs the full suite there and stops before publishing on a failure, skipped check or strict note. A browser test never counts as the owner's first view. For an existing project, use the upgrade path below. Avoid `--force` for routine updates.
 
-## Upgrade
+- On macOS, start or reuse the service with `node <skill>/board-service.mjs start --dir <board> --port <port>`.
+- Elsewhere, run `node <board>/server.mjs` and use the loopback address it prints. For local review without source reads, replies, clipboard writes or view receipts, set `DASHBOARD_OFFLINE=1` on that process.
+- When opening the board for the owner, use `preview_status` and `preview_open(target: { kind: "environment-port", port: <port> }, open: true)` where available. Confirm `visible === true` and a `tabId`. A local browser can use `http://localhost:<port>/` on the serving machine.
+
+## Keep the readout honest
+
+Run `status` before the owner looks, after each merge and at handoff. Resolve discrepancies and explain real blockers and gaps. Keep unresolved work visible. Use `node <board>/board-update.mjs --help` for flags. The following commands run from the board directory.
+
+| Change | Command or rule |
+|---|---|
+| Reconcile live sources | `node board-update.mjs sync --dry-run`, inspect, then `node board-update.mjs sync`. Only fresh matching pull requests and tracked job updates persist. Confirm release separately. |
+| Record progress | Use `set-gate` or `set-task` with `--now` in the same command. Use `set-fleet` for tracked jobs. Update `--eta` with a realistic ISO timestamp including the offset. Clear a withdrawn estimate with `--eta ""` and explain the uncertainty. |
+| Write the summary | Use `set-brief --headline "…"` with repeatable `--live`, `--flight` and `--on-you` rows in the form `"Title :: note :: batch"`. A flight row may end in `:: eta`. Check availability where the owner works before claiming a release. |
+| Refresh one fact | `set-brief --merge --headline "…"` keeps other rows. Matching titles update in place. `--drop "title part"` removes a row. Only re-stamp with `--merge` alone after checking every fact. Never refresh the date of a historical report to clear a warning. |
+| Request a decision | Use `set-owner-ask` for a concrete choice only the owner can make. Include the trade-off, options and supporting facts. Avoid duplicating it in `on_you`. Use `clear-owner-ask` after action and log the result. |
+
+The owner can press **W**, choose an option by digit and send a note. The board saves a receipt privately in `owner-replies.json`. Confirm delivery to the current coordinator. If delivery fails, the owner can retry or copy the reply. A saved reply alone does not prove receipt. Snapshots keep replies local.
+
+**Progress math.** Select the wheel to inspect the calculation. Each workstream contributes equally. The board rounds the mean down and caps unfinished workstreams at 99%. Open gates, tasks and slices affect completion. Any unfinished rollout step or active tracked job caps the total at 99%. Discovered workers are informational. The task bar counts tasks separately. Never infer a release from a merge or a complete task bar.
+
+**Evidence.** Use `explain.what`, `why` and `now` on each batch, section, task, active job, rollout step and standalone map node. State the current result or blocker in plain language. Keep hashes, run IDs and internal detail in `head`, task notes and decision facts. Name tools only where they help the owner understand the work.
+
+- A milestone is one sentence. Text after `→` says what it unlocked. A batch story explains the previous experience, new outcome and phases. Include one per batch and a glossary of 10–14 terms the owner sees.
+- A finding describes the risk to a user, who caught it, the fix and how it was checked. Separate aggregate counts from individual findings. Keep first-run results and reruns distinct.
+- In `slices`, mark a skill verified only with evidence. Keep an explicitly deferred task pending with `deferredReason`. For a historical check with missing proof use pending and `unverifiedReason`. These exceptions stay visible. Active checks and blockers must stay open.
+- For a new diagram supply local `svg`, `title`, `what`, `why`, `edgeCases` and useful alternative text. Label actions in the owner's words. Verify fit, zoom and legibility on a phone.
+
+## Prove the result
 
 ```bash
-node <skill>/init-board.mjs upgrade --dir <board> [--dry-run]
-node <skill>/init-board.mjs rollback --dir <board>
+node <board>/board-update.mjs status
+node <skill>/verify-board.mjs --dir <board> --require-all
 ```
 
-`upgrade` replaces the runtime files named in the contract and writes no data file. It refuses if data that passes the board's current validator would fail the new one, keeps the replaced files in `<board>/.runtime-backup/`, restarts the board's service on the new server before swapping the page so an open board reloads once, restores the old runtime if the new server does not start, and prints a fingerprint of the data before and after. Verify afterwards.
+Use the **skill's verifier** so it compares every shared file with the canonical copy. Run it with `--dir <skill>` for the example. Add `--url http://127.0.0.1:<port>` to check the running service instead of the isolated test server. Report exact counts. Require zero failures, zero skips and no strict notes. A diagnostic `--skip-browser` run cannot certify a board.
 
-To change the look for one project, edit `--accent`, `--accent-ink` and the font stack at the top of that board's `board.css`; an upgrade replaces the file, so keep the change small and reapply it.
+Use Playwright beside the verifier or set `BOARD_PLAYWRIGHT` to its package directory. Chromium can also use local Chrome via `BOARD_CHROME`. Mounted drawings require a second pass in Playwright WebKit. On Linux, the shared verifier also supports native WebKitGTK for that pass with `BOARD_WEBKIT_GTK=1`, Python 3 with PyGObject, WebKit2 4.1 and a display. Use `xvfb-run -a` on a headless host. Both engines run the same drawing assertions.
+
+Check the result against the source records at 420×800. Confirm the headline is complete, the first decision is reachable, the percentage makes sense and the next step is specific. Inspect dark mode and open a real proof link. A passing suite cannot tell whether the words are true.
+
+### Keep these owner requirements across releases
+
+- At 1440×900, 420×800 and 390×844 in both themes, place the wheel beside **Where things stand**, above the availability, flight and owner lists. Show an amber **!** exactly when the owner has an action. Preserve keyboard navigation and visible focus.
+- Reserve blue for building, green for done, purple for review, amber for waiting and red for blocked. Pair each with text or an icon. Use separate identity colors.
+- Keep initial work bounded. On a healthy start, use one event stream and one guide request. Load details on demand. Keep polling as a fallback. Check startup requests, element counts and timing across releases.
+- Keep assets local. External destinations use real links with `target="_blank"` and `rel="noopener noreferrer"`. The server refuses host-side URL launches. Blueprints send `foreman-ready` and apply same-origin `foreman-live` theme messages to the root theme and color scheme before display.
+- Preserve the API and model used by Command Board. Make changes additive. Keep private board data, reply history and coordinator settings out of public source control.
+
+## Upgrade and hand off
+
+```bash
+node <skill>/init-board.mjs upgrade --dir <board> --dry-run
+node <skill>/init-board.mjs upgrade --dir <board>
+node <skill>/verify-board.mjs --dir <board> --require-all
+```
+
+Review the dry run and preserve older records before any data migration. Upgrade replaces the shared runtime, checks the data fingerprint, backs up replaced files in `.runtime-backup/` and restarts a managed service. Restart a foreground server manually. Upgrade leaves project JSON and mounted viewers intact. Check drawings separately. To restore the previous runtime use `node <skill>/init-board.mjs rollback --dir <board>`. A runtime rollback does not undo a data edit.
+
+- **Outgoing coordinator** runs status, reconciles the readout and records the board path, port, outstanding decisions and verification counts in the handoff and successor's launch prompt.
+- **Incoming coordinator** loads the existing board first, writes the new T3 thread ID to `coordinatorThreadFile`, starts the service, runs `node <board>/board-update.mjs set-seat --seat <seat>` and checks the owner's preview. A background thread rechecks visibility on its first turn. For a software build that needs a board, create one if the project lacks one.

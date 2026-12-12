@@ -12,7 +12,7 @@ import { batchKeyOf, batchState, boardAttention, boardReadout, formatAge, format
   leaseGroups, overallProgress, overlayLiveSync, progressGaps } from './board-model.mjs';
 
 const results = [];
-const usage = 'Usage: node verify-board.mjs --dir <board-dir | skill templates dir> [--url http://127.0.0.1:<port>] [--skip-browser]';
+const usage = 'Usage: node verify-board.mjs --dir <board-dir | skill templates dir> [--url http://127.0.0.1:<port>] [--skip-browser | --require-all]';
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 // What a board's server needs beside its data to serve the page. Fixture boards copy these.
 const pageFiles = ['server.mjs', 'board-model.mjs', 'board-contract.json', 'index.html', 'board.css', 'board.js'];
@@ -289,7 +289,7 @@ function readoutModelChecks() {
   assert.deepEqual(boardAttention(current, undefined, { now }).map(item => `${item.level}:${item.kind}`), ['blocked:batch'],
     'A current readout was still flagged');
   const derived = boardReadout({ ...state, brief: undefined });
-  assert(!derived.written && derived.writtenAt === null && derived.flight.length === 3 && derived.flight.every(row => !row.unlisted));
+  assert(!derived.written && derived.writtenAt === null && derived.flight.length === 2 && derived.flight.every(row => !row.unlisted));
   const done = { batches: [state.batches[0]], rollout: [{ status: 'done' }] };
   assert.equal(overallProgress(done).percent, 100);
   assert.equal(progressGaps(done).summary, '');
@@ -311,6 +311,10 @@ function updaterChecks(directory) {
       assert.equal(result.status, 0, `${args[0]}: ${result.stderr.trim() || result.stdout.trim()}`);
       return result.stdout;
     };
+    const configPath = join(scratch, 'config.json');
+    const config = readJson(configPath);
+    delete config.snapshotAt;
+    writeFileSync(configPath, JSON.stringify(config));
     const thread = 'verifier-sync-thread';
     const seeded = readJson(file);
     seeded.fleet = [{ lane: 'Verifier sync job', model: fixtureModel(seeded), status: 'building', threadId: thread,
@@ -437,15 +441,11 @@ function etaView() {
     if (JSON.stringify(actual) !== JSON.stringify(expected.sort())) fail(`${label} shows ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`);
     return expected.length;
   };
+  showPane('fleet');
   const active = state.batches.filter(batch => batchState(batch) !== 'done');
-  const written = list => Array.isArray(list) ? list.filter(item => item?.title?.trim?.()) : null;
   const linkedTo = id => id == null ? undefined : state.batches.find(batch => batchId(batch) === String(id)) ??
     state.batches.find(batch => batch.issue != null && String(batch.issue) === String(id));
-  const authored = written(state.brief?.in_flight);
-  const named = new Set(['live', 'in_flight', 'on_you'].flatMap(list => written(state.brief?.[list]) ?? []).map(item => linkedTo(item.batch)).filter(Boolean));
-  // Work that is blocked, building or in review appears in flight even when the written readout forgot it.
-  const unlisted = authored ? state.batches.filter(batch => ['blocked', 'building', 'review'].includes(batchState(batch)) && !named.has(batch)) : [];
-  const flight = [...(authored ?? active.map(batch => ({ batch: batchId(batch) }))), ...unlisted.map(batch => ({ batch: batchId(batch) }))];
+  const flight = boardModel.boardReadout(state, inventory).flight;
   const previous = view.batch;
   let detail = 0;
   try {
@@ -496,9 +496,16 @@ async function etaFinishedView() {
         if (metric?.total > 0) Object.assign(metric, { done: metric.total, resolved: metric.total });
       }
       for (const section of batch.sections ?? []) for (const task of section.tasks ?? []) Object.assign(task, { status: 'done', progress: 100 });
-      for (const slice of batch.slices ?? []) Object.assign(slice, { status: 'done', progress: 100 });
+      for (const slice of batch.slices ?? []) {
+        Object.assign(slice, { status: 'done', progress: 100 });
+        for (const task of slice.tasks ?? []) task.status = 'done';
+        for (const skill of slice.skills ?? []) Object.assign(skill, { status: 'done', evidence:'Fixture check passed.' });
+      }
     }
-    const row = next.brief?.in_flight?.find(item => !batch || String(item.batch) !== batchId(batch));
+    const row = !next.brief?.generated && next.brief?.in_flight?.find(item => {
+      const linked = next.batches.find(entry => batchId(entry) === String(item.batch));
+      return !linked || (linked !== batch && batchState(linked) !== 'done');
+    });
     if (row) row.eta = '2031-06-01T09:30:00Z';
     render(next);
     if (batch && batchState(state.batches.find(entry => batchId(entry) === batchId(batch))) !== 'done') throw Error('Could not finish a batch for the eta check');
@@ -524,6 +531,7 @@ function heroView() {
   const hero = document.querySelector('#brief');
   const box = selector => hero.querySelector(selector)?.getBoundingClientRect();
   const wheel = box('.wheel'), title = box('#brief-title'), text = box('#brief-headline');
+  if (wheel?.bottom > innerHeight || wheel?.top < 0) fail('The progress wheel is outside the first screen');
   if (!wheel?.width || !title?.width || !text?.width) fail('The hero is missing its wheel, title or headline');
   if (wheel.right > text.left + 1 || wheel.right > title.left + 1) fail('The wheel is not beside the headline');
   if (Math.min(wheel.bottom, text.bottom) - Math.max(wheel.top, title.top) <= 0) fail('The wheel and the headline are not on the same rows');
@@ -531,7 +539,7 @@ function heroView() {
   const style = getComputedStyle(headline);
   if (headline.scrollHeight > headline.clientHeight + 1 || headline.scrollWidth > headline.clientWidth + 1 ||
       !['none', 'unset', ''].includes(style.webkitLineClamp) || style.textOverflow === 'ellipsis') fail('The headline is cut off');
-  const authored = state.brief?.headline?.trim?.();
+  const authored = boardModel.boardReadout(state, inventory).headline;
   if (authored && headline.textContent.trim() !== authored) fail('The headline is not the written one, in full');
   const columns = ['.brief-live', '.brief-flight', '.brief-you'].map(box);
   if (columns.some(column => !column?.width)) fail('A hero list is missing');
@@ -555,6 +563,19 @@ function heroView() {
   if (Boolean(badge?.getClientRects().length) !== waiting > 0) fail(waiting ? 'The wheel has no badge although something waits on the owner' : 'The wheel shows a badge with nothing waiting');
   const stamp = hero.querySelector('#brief-stamp');
   if (boardModel.boardReadout(state, inventory).writtenAt && !stamp?.getClientRects().length) fail('The readout does not say when it was written');
+  const toggle = hero.querySelector('#progress-toggle');
+  const breakdown = hero.querySelector('#progress-breakdown');
+  // A scripted click alone bypasses any decorative overlay covering the actual tap target.
+  for (const button of [toggle, badge].filter(Boolean)) {
+    const rect = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    if (!button.contains(hit)) fail(`A pointer over #${button.id} hits ${hit?.tagName ?? 'nothing'} instead`);
+    if (button === toggle) hit.click();
+  }
+  if (!breakdown.getClientRects().length || breakdown.querySelectorAll('[data-batch-jump]').length !== state.batches.length ||
+      !breakdown.querySelector('h3').textContent.includes(percent + '%')) fail('The wheel does not explain its workstream calculations');
+  toggle.click();
+  if (!breakdown.hidden || toggle.getAttribute('aria-expanded') !== 'false') fail('The progress details do not close');
   return { percent, waiting, open: gaps.summary, stamp: stamp?.textContent.trim().replace(/\s+/g, ' ') ?? 'derived from batch status' };
 }
 
@@ -566,6 +587,7 @@ async function honestyView() {
   const name = 'Verifier blocked work';
   try {
     const next = structuredClone(saved);
+    delete next.config.snapshotAt; // Exercise the clock on a live board, including when checking an archive.
     next.batches.push({ id: 'verifier-blocked', name, gates: { Build: 'blocked', Merged: 'pending' }, progress: 40,
       explain: { what: 'A fixture.', why: 'It proves blocked work surfaces.', now: 'Waiting on a fixture credential.' } });
     next.needs_owner = [{ id: 'verifier-decision', title: 'Verifier decision', options: ['Yes', 'No'] }];
@@ -1663,6 +1685,22 @@ async function browserChecks(browser, base, config, state, guide, contract, rule
           continue;
         }
 
+        await check(`Startup work ${suffix}`, async () => {
+          const paths = page.requests.filter(url => url.startsWith(base.origin + '/')).map(url => new URL(url).pathname);
+          const requests = path => paths.filter(p => p === path).length;
+          assert.equal(requests('/how-it-works.json'), 1, 'Fetch the guide once on first load');
+          assert.equal(requests('/api/events'), 1, 'Open one event stream');
+          assert(!requests('/api/state') && !requests('/api/live-sync'), 'A healthy event stream already supplies state and live sources');
+          const sizes = await page.evaluate(() => ({
+            nodes: document.querySelectorAll('*').length,
+            hidden: document.querySelectorAll('#timeline > *, #guide-panel-assembly > *, #glossary-entries > *, #batches > *').length,
+            ready: Math.round(performance.getEntriesByName('board-ready')[0]?.startTime ?? -1),
+          }));
+          assert.equal(sizes.hidden, 0, 'Offscreen detail views were built before they were opened');
+          assert(sizes.ready >= 0, 'The first usable board was not measured');
+          return `${paths.length} requests, ${sizes.nodes} DOM elements, data ready in ${sizes.ready} ms`;
+        });
+
         await check(`Overview progress ${suffix}`, async () => {
           const live = JSON.parse((await probe(base, '/api/live-sync', { timeout: 15000 })).body);
           const expected = overallProgress(overlayLiveSync(state, live, guide), guide);
@@ -1682,8 +1720,10 @@ async function browserChecks(browser, base, config, state, guide, contract, rule
         await check(`Live reload ${suffix}`, async () => {
           const alternative = await page.evaluate(() => [...document.querySelectorAll('[data-live-tab]')]
             .find(button => button.dataset.liveTab !== 'workstreams')?.id);
-          if (alternative) await click(page, `#${alternative}`);
-          await click(page, '[data-live-tab="workstreams"]');
+          if (alternative) {
+            await click(page, `#${alternative}`);
+            await click(page, '[data-live-tab="workstreams"]');
+          }
           await waitFor(page, () => document.querySelector('[data-live-tab="workstreams"]')?.getAttribute('aria-selected') === 'true', 'Workstreams selection');
           await page.evaluate(() => { window.boardBeforeReload = true; });
           await page.reload();
@@ -2007,7 +2047,9 @@ async function verifyBoard(values, directory) {
     const validated = spawnSync(process.execPath, [join(directory, 'board-update.mjs'), 'validate', '--strict', '--dir', directory], { encoding: 'utf8' });
     if (validated.error) throw validated.error;
     assert.equal(validated.status, 0, validated.stderr.trim() || validated.stdout.trim());
-    return validated.stdout.split('\n').filter(line => /^  note:/.test(line)).map(line => line.trim()).join(' | ');
+    const notes = validated.stdout.split('\n').filter(line => /^  note:/.test(line)).map(line => line.trim()).join(' | ');
+    if (values['require-all'] && notes) throw Error(notes);
+    return notes;
   })) return;
   const contract = readJson(join(directory, 'board-contract.json'));
   const rule = id => {
@@ -2025,7 +2067,7 @@ async function verifyBoard(values, directory) {
     await check('Local HTTP server', async () => {
       const url = values.url ?? await (() => {
         const launch = startProcess(process.execPath, [join(directory, 'server.mjs')], /listening at (http:\/\/\S+)/,
-          { cwd: directory, env: { ...process.env, DASHBOARD_PORT: '0' } });
+          { cwd: directory, env: { ...process.env, DASHBOARD_PORT: '0', DASHBOARD_OFFLINE:'1' } });
         server = launch.child;
         return launch.ready;
       })();
@@ -2044,6 +2086,13 @@ async function verifyBoard(values, directory) {
     const home = dirname(fileURLToPath(import.meta.url));
     // Only the skill's own verifier sits beside the scaffolder; a board's copy checks the board alone.
     if (existsSync(join(home, 'init-board.mjs')) && existsSync(join(home, 'config.example.json'))) {
+      await check('Shared runtime files', () => {
+        const runtime = readJson(join(home, 'board-contract.json')).runtime;
+        const drift = runtime.files.filter(file => !existsSync(join(directory, file)) ||
+          !readFileSync(join(directory, file)).equals(readFileSync(join(home, file))));
+        assert(!drift.length, 'Differs from the skill. Review before upgrading: ' + drift.join(', '));
+        return runtime.files.length + ' match ' + runtime.version;
+      });
       await check('Runtime upgrade and rollback', () => upgradeChecks(directory, join(home, 'init-board.mjs')));
     }
     await check('Board service plist', () => boardServiceCheck(directory));
@@ -2061,9 +2110,10 @@ async function verifyBoard(values, directory) {
         await browserChecks(browser, base, config, state, guide, contract, rule, lineage);
       }
       if (embeddedBlueprints.size) {
-        const webkit = await openBrowser('webkit');
+        const gtk = process.env.BOARD_WEBKIT_GTK === '1';
+        const webkit = gtk ? await (await import('../test/webkit-gtk.mjs')).openWebKitGTK() : await openBrowser('webkit');
         if (webkit) {
-          try { await blueprintBrowserChecks(webkit, 'WebKit', base, embeddedBlueprints); }
+          try { await blueprintBrowserChecks(webkit, gtk ? 'WebKitGTK' : 'WebKit', base, embeddedBlueprints); }
           finally { await webkit.close(); }
         } else skip('Inline Blueprints WebKit', 'Playwright WebKit is unavailable');
       }
@@ -2073,10 +2123,13 @@ async function verifyBoard(values, directory) {
   }
 }
 
+let requireAll = false;
 try {
   const { values } = parseArgs({ options: {
-    dir: { type: 'string' }, url: { type: 'string' }, 'skip-browser': { type: 'boolean' }, help: { type: 'boolean' },
+    dir: { type: 'string' }, url: { type: 'string' }, 'skip-browser': { type: 'boolean' }, 'require-all': { type: 'boolean' }, help: { type: 'boolean' },
   } });
+  requireAll = values['require-all'] === true;
+  if (requireAll && values['skip-browser']) throw Error('Cannot combine --require-all with --skip-browser');
   if (values.help) console.log(usage);
   else await run(values);
 } catch (error) {
@@ -2086,5 +2139,7 @@ if (results.length) {
   const width = Math.max(5, ...results.map(row => row.name.length));
   console.log(`${'Check'.padEnd(width)}  Result  Detail`);
   for (const { name, status, detail } of results) console.log(`${name.padEnd(width)}  ${status.padEnd(6)}  ${detail}`.trimEnd());
-  process.exitCode = results.some(row => row.status === 'FAIL') ? 1 : 0;
+  const count = status => results.filter(row => row.status === status).length;
+  console.log(`\n${count('PASS')} passed, ${count('FAIL')} failed, ${count('SKIP')} skipped`);
+  process.exitCode = count('FAIL') || (requireAll && count('SKIP')) ? 1 : 0;
 }
