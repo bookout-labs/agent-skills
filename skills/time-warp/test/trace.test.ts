@@ -1,7 +1,7 @@
 // Gate 2: the expected trace and the run log compared with it.
 
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { checkTrace, parseRunLog, parseTrace, STATUSES } from '../scripts/lib/trace.ts';
@@ -9,15 +9,16 @@ import { assertFail, assertNote, assertOnlyFail, assertPass, makeRepo } from './
 import type { DrawingFixture, Repo } from './helpers.ts';
 
 let repo: Repo;
+let SHA: string;
 let drawing: DrawingFixture;
 let count = 0;
 before(() => {
   repo = makeRepo();
   drawing = repo.drawing();
+  SHA = repo.commit('agree to drawing');
 });
 after(() => repo.remove());
 
-const SHA = 'c'.repeat(40);
 
 /** One trace row as a test writes it: field labels to values, where undefined leaves the line out. */
 interface RowSpec {
@@ -167,12 +168,19 @@ describe('a trace that is not ready to run', () => {
     assertFail(changed((rows) => { rows[0].fields.Next = 'end'; }), 'rows', /S01: next is "end"; it names a later row, and only the last row ends/);
   });
 
-  test('rows out of run order are a note', () => {
+  test('rows must follow one executable chain', () => {
     const report = changed((rows) => {
       rows.splice(1, 0, row('S03', 'Count updates', { Next: 'S02' }));
       rows[0].fields.Next = 'S02';
     });
-    assertNote(report, 'rows', /S01: next is S02, but the following row is S03/);
+    assertFail(report, 'rows', /S01: next is S02, but the following row is S03/);
+  });
+
+  test('cycles and unresolved checker comments cannot pass', () => {
+    assertFail(changed((rows) => { rows[0].fields.Next = 'S01'; }), 'rows', /S01/);
+    for (const value of ['agree pending review', 'corrected:', 'corrected: TODO']) {
+      assertFail(changed((rows) => { rows[0].fields.Check = value; }), 'rows', /not settled/);
+    }
   });
 
   test('a row far over budget is a note, not a failure', () => {
@@ -199,6 +207,50 @@ describe('citations', () => {
     assertFail(changed((rows) => { rows[0].fields.Drawing = 'DN-1, flows.md:900'; }, { drawing: drawing.path }), 'citations', /S01: cites flows\.md:900, past the file's \d+ lines/);
   });
 
+  test('checks the approved commit and the required scenario checkpoints', () => {
+    assertFail(check(traceText(), { drawing: drawing.path, at: repo.base }), 'trace', /drawing_sha/);
+    const other = repo.drawing({ files: (files) => { files['verification.md'] += '| Reopened | DN-2 | newest first |\n'; } });
+    const commit = repo.commit('require both steps');
+    const partial = traceText([row('S01', 'Save')], { head: [`- drawing_sha: ${commit}`] });
+    assertFail(check(partial, { drawing: other.path }), 'citations', /checkpoint.*DN-2/i);
+    repo.write({ [drawing.dir + '/flows.md']: '## DN-9 Later revision\n' });
+    assertPass(check(traceText(), { drawing: drawing.path }));
+    assertFail(changed((rows) => { rows[0].fields.Drawing = 'DN-9'; }, { drawing: drawing.path }), 'citations', /DN-9/);
+    repo.write({ [drawing.dir + '/flows.md']: drawing.files['flows.md'] });
+  });
+
+  test('the successful row cannot cover a required refusal for the very same step', () => {
+    const plan = repo.drawing({ files: (files) => {
+      files['verification.md'] += '| S03 | DN-1 | blank note refused |\n';
+    } });
+    const commit = repo.commit('approve two cases for one step');
+    const options = { drawing: plan.path };
+    const header = { head: [`- drawing_sha: ${commit}`] };
+    assertFail(check(traceText(goodRows(), header), options), 'citations', /S03.*DN-1/);
+    const rows = goodRows();
+    rows[1].fields.Next = 'S03';
+    rows.push(row('S03', 'Blank note refused', { Inputs: 'blank', Result: 'refused', 'Saved fields': 'None', Effects: 'count unchanged' }));
+    assertPass(check(traceText(rows, header), options));
+    rows[2].fields.Drawing = 'DN-2';
+    assertFail(check(traceText(rows, header), options), 'citations', /S03.*DN-1/);
+  });
+
+  test('the prediction carries the same concrete example as the owner picture', () => {
+    const plan = repo.drawing({ files: (files) => {
+      files['verification.md'] = '| Checkpoint | Step | Preview text |\n| --- | --- | --- |\n| S02 | DN-2 | 3 of 3 |';
+      files['index.html'] = files['index.html'].replace(/<span data-checkpoint="S02">.*?<\/span>/, '<span data-checkpoint="S02">3 of 3</span>');
+    } });
+    const header = { head: [`- drawing_sha: ${repo.commit('approve count')}`] };
+    const rows = goodRows();
+    const checkCount = (value: string) => {
+      rows[1].fields.Effects = `coverage shows ${value}.`;
+      return check(traceText(rows, header), { drawing: plan.path });
+    };
+    assertFail(checkCount('2 of 2'), 'citations', /S02.*3 of 3/);
+    assertFail(checkCount('3 of 30'), 'citations', /S02.*3 of 3/);
+    assertPass(checkCount('3 of 3'));
+  });
+
   test('a drawn step no row exercises is a note', () => {
     const report = changed((rows) => { rows.pop(); rows[0].fields.Next = 'end'; }, { drawing: drawing.path });
     assertPass(report);
@@ -209,10 +261,67 @@ describe('citations', () => {
 
 describe('the run log', () => {
   const log = (rows: string[]) => file('run.md', ['# Run 1', '', '| Row | Actual and evidence | Input differences | Status | Stand-in applied and what was left over |', '| --- | --- | --- | --- | --- |', ...rows, ''].join('\n'));
-  const run = (rows: string[], options: Options = {}) => check(traceText(), { run: log(rows), ...options });
+  function run(rows: string[], options: Options = {}) {
+    if (!options.unaided) return check(traceText(), { run: log(rows), ...options });
+    const blank = join(repo.root, `blank-${++count}.md`);
+    assertPass(check(traceText(), { drawing: drawing.path, startLog: blank }));
+    const filled = readFileSync(blank, 'utf8').replace(/^\| S01 [^]*$/m, rows.join('\n'));
+    return check(traceText(), { drawing: drawing.path, run: file('run.md', filled), ...options });
+  }
   const first = '| S01 | saved, row 1 | none | pass | none |';
   const second = '| S02 | listed | none | pass | none |';
   const PASS = [first, second];
+
+  test('an unaided run requires a separate log of observations against the integrated checkout', () => {
+    assertFail(check(traceText(), { unaided: true }), 'run', /--run/);
+    assertFail(check(traceText(), { unaided: true, run: log(PASS) }), 'run', /--drawing/);
+    assertFail(check(traceText(), { unaided: true, drawing: drawing.path, run: log(PASS) }), 'run', /candidate/);
+    for (const entry of [
+      '| S01 | saved | none | pass | inserted row |',
+      '| S01 | saved | wrong account | pass | none |',
+      '| S01 | none | none | pass | none |',
+      '| S01 | | none | pass | none |',
+      '| S01 | TBD | none | pass | none |',
+      '| S01 | saved | | pass | |',
+    ]) assertFail(run([entry, second], { unaided: true }), 'run', /S01/);
+    assertFail(run([second, first]), 'run', /order/);
+  });
+
+  test('unstaged and staged code cannot masquerade as the candidate', () => {
+    const opts = { drawing: drawing.path, at: SHA };
+    const blank = join(repo.root, 'clean.md');
+    assertPass(check(traceText(), { ...opts, startLog: blank }));
+    const run = file('passing.md', readFileSync(blank, 'utf8').replace(/^\| S01 [^]*$/m, PASS.join('\n')));
+    try {
+      repo.write({ 'src/notes.ts': 'local work' });
+      assertFail(check(traceText(), { ...opts, startLog: blank + '.other' }), 'run', /uncommitted/);
+      repo.git('add', 'src/notes.ts');
+      assertFail(check(traceText(), { ...opts, run, unaided: true }), 'run', /uncommitted/);
+    } finally {
+      repo.git('restore', '--source=HEAD', '--staged', '--worktree', 'src/notes.ts');
+    }
+  });
+
+  test('a generated log starts blank, cannot be overwritten, and expires on trace or HEAD changes', () => {
+    const blank = join(repo.root, 'locked.md');
+    const opts = { drawing: drawing.path, at: SHA };
+    assertPass(check(traceText(), { ...opts, startLog: blank }));
+    assertFail(check(traceText(), { ...opts, startLog: blank }), 'run', /exists/);
+    assertFail(check(traceText(), { ...opts, run: blank }), 'run', /S01/);
+    const log = readFileSync(blank, 'utf8').replace(/^\| S01 [^]*$/m, PASS.join('\n'));
+    const filled = file('filled.md', log);
+    assertPass(check(traceText(), { ...opts, run: filled, unaided: true }));
+    assertFail(check(traceText().replace('One note shows', 'No note shows'), { ...opts, run: filled }), 'run', /trace_sha256/);
+    repo.write({ 'src/change.ts': 'changed' });
+    repo.commit('later candidate');
+    assertFail(check(traceText(), { ...opts, run: filled, unaided: true }), 'run', /candidate/);
+  });
+
+  test('failures with no safe stand-in can be recorded as a gap', () => {
+    assertPass(run([first, '| S02 | list is empty | none | fail-first | gap |']));
+    assertFail(run(['| S01 | response missing | none | fail-after-stand-in | inserted |', second]), 'run', /input/i);
+    assertFail(run([first, '| S02 | list is empty | none | fail-first | changed data |']), 'run', /gap/i);
+  });
 
   test('a clean run passes, and passes unaided', () => {
     const report = run(PASS, { unaided: true });
@@ -262,8 +371,8 @@ describe('the run log', () => {
 
   test('status is read with code marks and bold removed', () => {
     assert.deepEqual(parseRunLog('| Row | Status | Stand-in applied |\n| --- | --- | --- |\n| `S01` | **pass** | none |\n| S02 extra words | `fail-first` | put the row back |\n'), [
-      { id: 'S01', status: 'pass', standIn: 'none' },
-      { id: 'S02', status: 'fail-first', standIn: 'put the row back' },
+      { id: 'S01', status: 'pass', standIn: 'none', actual: '', differences: '' },
+      { id: 'S02', status: 'fail-first', standIn: 'put the row back', actual: '', differences: '' },
     ]);
   });
 });

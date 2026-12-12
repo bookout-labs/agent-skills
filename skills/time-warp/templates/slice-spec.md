@@ -9,14 +9,16 @@
 - board: {{fill: Progress Board directory, or omit if headless}}
 - gate1_receipt: {{fill: the GATE1 PASS line from check-gate1 --at the approved commit --board <board-dir>}}
 
-Before any edit, run `tw check-proof <this file>`, where `tw` is the command the shared worker brief gives. If it does not exit 0, change nothing and report its last line: `BLOCKED: Gate 1 unverified`.
+Before editing, run `tw check-proof <this file>` from the lane checkout using the command in the shared brief. Repeat each `--repo <label>=<checkout>` mapping the designer used for other repositories. If the check fails, change nothing and report `BLOCKED: Gate 1 unverified` with the reason.
+
+The coordinator verifies the owner's words at the source. The tool checks the recorded reference is present and replays the plan and probes against Git. A passing line alone cannot grant approval.
 
 ## Build
 
 - Branch and base: {{fill: lane branch and the commit it starts from}}
 - Not in this slice: {{fill: adjacent work to leave alone}}
 
-Read the whole approved drawing folder and the shared worker brief first. plan.json at the approved commit gives this slice its steps, its files and what it waits for. Write only those files.
+Read the shared brief and the drawing at the approved commit. Compare the lane, steps and files printed by the check with your assignment. If they disagree, resolve the mismatch with the coordinator before editing. Write only those files. Check `plan.json` for prerequisites and confirm each required producer commit is in your branch before relying on it.
 
 ## Acceptance
 

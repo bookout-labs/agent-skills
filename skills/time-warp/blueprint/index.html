@@ -81,15 +81,14 @@
 		.under-hood { margin-top: 14px; border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; background: var(--panel); }
 		.uh-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.85rem; margin-bottom: 9px; }
 		.file-pills { display: flex; flex-wrap: wrap; gap: 8px; }
-		.file-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-size: 0.82rem; color: var(--muted-ink); }
+		.file-pill { display: inline-flex; max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-size: 0.82rem; color: var(--muted-ink); }
 		.file-pill code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; color: var(--ink); font-weight: 600; }
 		.mod-group { margin-top: 18px; }
 		.mod-group h3 { font-size: 0.96rem; margin-bottom: 10px; color: var(--ink); }
 		.mod-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 		.mod-card { border: 1px solid var(--line); border-radius: 9px; padding: 13px 15px; background: var(--card); }
 		.mod-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-		.mod-top code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.84rem; font-weight: 650; color: var(--link); }
-		.mod-lines { font-size: 0.76rem; color: var(--muted-ink); font-variant-numeric: tabular-nums; }
+		.mod-top code { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.84rem; font-weight: 650; color: var(--link); }
 		.mod-role { margin-top: 4px; font-size: 0.86rem; font-weight: 600; color: var(--ink); }
 		.mod-card p { margin-top: 5px; font-size: 0.86rem; line-height: 1.48; color: var(--muted-ink); }
 		@media (max-width: 790px) { .mod-list { grid-template-columns: 1fr; } }
@@ -100,20 +99,20 @@
 		<header class="page">
 			<div>
 				<h1>How Time Warp Works</h1>
-				<p>Build a large feature as one coordinated batch from a single owner-approved blueprint — parallel build lanes, backward-derived proof, one whole-design review, one fix round, and one clean merge.</p>
+				<p>You approve a picture of the finished feature. Builders work from it while a separate team writes down what should happen. You see how the combined build compares before deciding whether to merge.</p>
 			</div>
 			<button type="button" class="theme-btn" id="themeToggle">Toggle theme</button>
 		</header>
 		<div class="layout">
 			<aside>
 				<nav class="sections" aria-label="Blueprint sections">
-					<a href="#overview" aria-current="location">Overview: Full Loop</a>
-					<a href="#gate1">1. Gate 1 — Draw &amp; Approve</a>
-					<a href="#build">2. Parallel Build Lanes</a>
-					<a href="#gate2">3. Gate 2 — Backward Trace</a>
-					<a href="#gate3">4. Gate 3 — Review &amp; Merge</a>
-					<a href="#safeguards">Key Safeguards</a>
-					<a href="#modules">Major TypeScript Files</a>
+					<a href="#overview" aria-current="location">Overview</a>
+					<a href="#gate1">Gate 1 · Draw &amp; approve</a>
+					<a href="#build">Build lanes</a>
+					<a href="#gate2">Gate 2 · Expected results</a>
+					<a href="#gate3">Gate 3 · Review &amp; merge</a>
+					<a href="#safeguards">Safeguards</a>
+					<a href="#modules">TypeScript files</a>
 				</nav>
 				<div class="legend" aria-label="Shape legend">
 					<span><i class="swatch sw-stage"></i>Stage</span>
@@ -125,8 +124,8 @@
 			</aside>
 			<div>
 				<section class="view" id="overview">
-					<h2>Overview: The Full Time-Warp Loop</h2>
-					<p>One approved drawing drives parallel build lanes, a single-pass synthetic check, one cross-family review, and one clean release — with three hard stops that never skip or merge together.</p>
+					<h2>One drawing, one combined review</h2>
+					<p>The team can work in parallel once everyone agrees on what a person should see and what the system should save. The owner approves the drawing and the final merge. In between, an independent checker confirms the expected results.</p>
 					<div class="frame">
 						<div class="diagram-tools" role="toolbar" aria-label="Diagram controls">
 							<button type="button" data-zoom="out" aria-label="Zoom out">−</button>
@@ -135,20 +134,29 @@
 							<output aria-label="Zoom level">100%</output>
 						</div>
 						<div class="canvas" role="application" aria-label="Overview diagram. Arrow keys pan, plus and minus zoom, zero fits.">
-							<img src="views/01-overview.svg" alt="The owner shares a large goal, approves the Gate 1 drawing, parallel builders and a backward trace writer work at the same time, the trace settles at Gate 2, one synthetic run checks the combined build, one cross-family review and single fix round resolve real defects, and the owner authorizes the exact final commit at Gate 3 before one clean pull request ships live.">
+							<img src="views/01-overview.svg" alt="The owner approves the drawing. Builders and a separate scenario writer work in parallel. After a checker confirms the expected results, the team tests and reviews the combined build. The owner decides whether to merge.">
 						</div>
 					</div>
 					<div class="cards">
-						<article><h3>What happens</h3><p>Instead of ten scattered pull requests and endless back-and-forth reviews, the whole feature is drawn first, built in parallel lanes, verified against one agreed trace, reviewed once as a whole, and shipped together.</p></article>
-						<article><h3>Why it matters</h3><p>You approve intent in plain English up front and authorize one verified final release at the end — cutting wall-clock time while keeping full control without reading raw code diffs.</p></article>
-						<article><h3>How edge cases are protected</h3><p>Three mechanical hard stops block forward progress until every required check passes, and the live Progress Board mirrors every stage, worker, and decision card in real time.</p></article>
+						<article><h3>What happens</h3><p>Builders share one drawing and agree on where their work connects. You review the experience before the build, then decide whether to merge the tested version.</p></article>
+						<article><h3>Why it matters</h3><p>While builders work, an independent writer works backward from the desired outcome. This gives the team a way to spot mistakes even when the parts fit together.</p></article>
+						<article><h3>How edge cases are protected</h3><p>The team records what failed, which steps needed help and what remains untested. Your final decision applies only to the version you reviewed.</p></article>
 					</div>
-				<div class="under-hood"><div class="uh-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-jump-modules="1">See all 14 modules →</a></div><div class="file-pills"><span class="file-pill"><code>scripts/tw.ts</code><span>CLI router for all 7 checks</span></span><span class="file-pill"><code>scripts/lib/gate1.ts</code><span>Gate 1 drawing check</span></span><span class="file-pill"><code>scripts/lib/proof.ts</code><span>Two-key builder guard</span></span><span class="file-pill"><code>scripts/lib/trace.ts</code><span>Gate 2 trace & rerun check</span></span><span class="file-pill"><code>scripts/lib/review.ts</code><span>Gate 3 review & scope lock</span></span><span class="file-pill"><code>scripts/lib/report.ts</code><span>Shared fail vs. note engine</span></span></div></div>
+					<div class="under-hood">
+						<div class="uh-head"><strong>Related checks</strong><a href="#modules" data-jump-modules="1">All TypeScript files →</a></div>
+						<div class="file-pills">
+							<span class="file-pill"><code>scripts/tw.ts</code><span>Commands and options</span></span>
+							<span class="file-pill"><code>scripts/lib/gate1.ts</code><span>Drawing</span></span>
+							<span class="file-pill"><code>scripts/lib/lanes.ts</code><span>Assignments</span></span>
+							<span class="file-pill"><code>scripts/lib/trace.ts</code><span>Expected and observed results</span></span>
+							<span class="file-pill"><code>scripts/lib/review.ts</code><span>Findings and fixes</span></span>
+						</div>
+					</div>
 				</section>
 
 				<section class="view" id="gate1" hidden>
-					<h2>1. Gate 1 — Draw, Prove &amp; Approve (Hard Stop 1)</h2>
-					<p>A dedicated designer maps the entire feature and proves how it compares to today's codebase before a single line of product code is written.</p>
+					<h2>Gate 1 · Approve the drawing</h2>
+					<p>A designer shows how the new feature should work. Compare the picture with what happens today and resolve choices that would change the outcome.</p>
 					<div class="frame">
 						<div class="diagram-tools" role="toolbar" aria-label="Diagram controls">
 							<button type="button" data-zoom="out" aria-label="Zoom out">−</button>
@@ -157,20 +165,30 @@
 							<output aria-label="Zoom level">100%</output>
 						</div>
 						<div class="canvas" role="application" aria-label="Gate 1 diagram. Arrow keys pan, plus and minus zoom, zero fits.">
-							<img src="views/02-gate1-drawing.svg" alt="A dedicated designer creates the plain-English interactive blueprint and compares it to today's codebase. Mechanical checks verify the starting baseline, run three deliberate failure tests, and check disjoint lanes and privacy before stopping for owner approval.">
+							<img src="views/02-gate1-drawing.svg" alt="The designer draws the proposed experience and compares it with the starting code. The team checks the plan and the preview before asking the owner to approve the drawing.">
 						</div>
 					</div>
 					<div class="cards">
-						<article><h3>What happens</h3><p>The designer builds the interactive blueprint, lists every difference against today's app in a keep-or-drop table, and proves the starting baseline with mechanical checks before asking for your approval.</p></article>
-						<article><h3>Why it matters</h3><p>Catching a misunderstood flow or missing rule on a drawing takes minutes; catching it after six builders write code costs hours and creates messy rework.</p></article>
-						<article><h3>How edge cases are protected</h3><p>Three deliberate failure tests prove the baseline check can actually catch mistakes, lane ownership checks stop two workers from editing the same file, and privacy scans keep real client data out.</p></article>
+						<article><h3>What happens</h3><p>You review what stays and what goes on the Progress Board. Opening the board records a visit. Work starts only after you approve the specific drawing and list of changes.</p></article>
+						<article><h3>Why it matters</h3><p>Suppose a person owns two accounts and shares a third. If all three count, the picture and the expected result should both show “3 of 3.”</p></article>
+						<article><h3>How edge cases are protected</h3><p>The team checks what exists and what is missing at the starting version. Deliberately breaking sample checks reveals whether they can catch those mistakes.</p></article>
 					</div>
-				<div class="under-hood"><div class="uh-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-jump-modules="1">See all 14 modules →</a></div><div class="file-pills"><span class="file-pill"><code>scripts/lib/scaffold.ts</code><span>Creates drawing folder</span></span><span class="file-pill"><code>scripts/lib/gate1.ts</code><span>Runs all Gate 1 checks + digest</span></span><span class="file-pill"><code>scripts/lib/probes.ts</code><span>Base probes + 3 failure tests</span></span><span class="file-pill"><code>scripts/lib/grep-worker.ts</code><span>Parallel probe workers</span></span><span class="file-pill"><code>scripts/lib/plan.ts</code><span>Disjoint lanes & slice order</span></span><span class="file-pill"><code>scripts/lib/blueprint.ts</code><span>SVG overlaps, theme & jargon</span></span><span class="file-pill"><code>scripts/lib/privacy.ts</code><span>Private data & secret scan</span></span></div></div>
+					<div class="under-hood">
+						<div class="uh-head"><strong>Related checks</strong><a href="#modules" data-jump-modules="1">All TypeScript files →</a></div>
+						<div class="file-pills">
+							<span class="file-pill"><code>scripts/lib/gate1.ts</code><span>Drawing and starting version</span></span>
+							<span class="file-pill"><code>scripts/lib/probes.ts</code><span>Starting assumptions</span></span>
+							<span class="file-pill"><code>scripts/lib/plan.ts</code><span>File ownership and dependencies</span></span>
+							<span class="file-pill"><code>scripts/lib/blueprint.ts</code><span>Page and diagrams</span></span>
+							<span class="file-pill"><code>scripts/lib/board.ts</code><span>Preview and decision card</span></span>
+							<span class="file-pill"><code>scripts/lib/privacy.ts</code><span>Sensitive text patterns</span></span>
+						</div>
+					</div>
 				</section>
 
 				<section class="view" id="build" hidden>
-					<h2>2. Parallel Build Lanes &amp; Integration</h2>
-					<p>Fresh builders verify your Gate 1 approval before touching any file, build disjoint lanes at the same time, and merge once into one integrated candidate.</p>
+					<h2>Build lanes · Decide what can start together</h2>
+					<p>A lane gives one builder a set of files and an ordered list of tasks. Independent lanes can start together. Work that relies on another lane waits for the required change.</p>
 					<div class="frame">
 						<div class="diagram-tools" role="toolbar" aria-label="Diagram controls">
 							<button type="button" data-zoom="out" aria-label="Zoom out">−</button>
@@ -179,20 +197,28 @@
 							<output aria-label="Zoom level">100%</output>
 						</div>
 						<div class="canvas" role="application" aria-label="Parallel build diagram. Arrow keys pan, plus and minus zoom, zero fits.">
-							<img src="views/03-parallel-build.svg" alt="The approved drawing splits into disjoint file lanes. Each builder runs a two-key proof check and refuses to edit if approval is missing. Verified builders work in parallel, log any undrawn choices for the owner while finishing drawn work, then combine into one integration branch and run the full suite once.">
+							<img src="views/03-parallel-build.svg" alt="Builders check their briefs against the approved drawing, start independent work and flag missing decisions. The coordinator combines the finished changes and runs the full suite.">
 						</div>
 					</div>
 					<div class="cards">
-						<article><h3>What happens</h3><p>Large builds split across two or three lanes with exclusive file ownership. There are no per-slice code reviews — builders stay focused, then merge onto one integration branch where the full suite runs once.</p></article>
-						<article><h3>Why it matters</h3><p>Parallel lanes cut build time two to three times while keeping each worker fresh and focused, and skipping per-slice review churn eliminates wasted rounds.</p></article>
-						<article><h3>How edge cases are protected</h3><p>A two-key check makes every builder refuse to edit anything without verified owner approval, and any undrawn question is logged with options instead of silently guessed.</p></article>
+						<article><h3>What happens</h3><p>Each builder checks that the approved drawing is in their copy and that the assignment matches the plan. A mismatch stops that assignment.</p></article>
+						<article><h3>Why it matters</h3><p>Two lanes can change different files and still disagree. Test the joined feature with real responses. Does the saved account count match the number on screen?</p></article>
+						<article><h3>How edge cases are protected</h3><p>The coordinator compares each lane’s starting and finished versions. Unplanned files need investigation. A planned file left unchanged may need a second look.</p></article>
 					</div>
-				<div class="under-hood"><div class="uh-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-jump-modules="1">See all 14 modules →</a></div><div class="file-pills"><span class="file-pill"><code>scripts/lib/proof.ts</code><span>Two-key approval verification</span></span><span class="file-pill"><code>scripts/lib/plan.ts</code><span>Exclusive lane file ownership</span></span><span class="file-pill"><code>scripts/lib/git.ts</code><span>Pinned commit & ancestry check</span></span></div></div>
+					<div class="under-hood">
+						<div class="uh-head"><strong>Related checks</strong><a href="#modules" data-jump-modules="1">All TypeScript files →</a></div>
+						<div class="file-pills">
+							<span class="file-pill"><code>scripts/lib/proof.ts</code><span>Drawing and assignment</span></span>
+							<span class="file-pill"><code>scripts/lib/lanes.ts</code><span>Who waits and what changed</span></span>
+							<span class="file-pill"><code>scripts/lib/plan.ts</code><span>Shared steps and file lists</span></span>
+							<span class="file-pill"><code>scripts/lib/git.ts</code><span>Commit history</span></span>
+						</div>
+					</div>
 				</section>
 
 				<section class="view" id="gate2" hidden>
-					<h2>3. Gate 2 — Backward Expected Trace &amp; Single-Pass Run (Hard Stop 2)</h2>
-					<p>While builders work, two independent agents reverse-engineer what the finished feature must produce from the drawing alone, so one test run surfaces every bug together.</p>
+					<h2>Gate 2 · Agree on expected results</h2>
+					<p>A trace lists what should happen at each step of a realistic example. The writer uses the approved drawing. An independent checker settles each row before anyone runs the scenario.</p>
 					<div class="frame">
 						<div class="diagram-tools" role="toolbar" aria-label="Diagram controls">
 							<button type="button" data-zoom="out" aria-label="Zoom out">−</button>
@@ -201,20 +227,27 @@
 							<output aria-label="Zoom level">100%</output>
 						</div>
 						<div class="canvas" role="application" aria-label="Gate 2 diagram. Arrow keys pan, plus and minus zoom, zero fits.">
-							<img src="views/04-gate2-trace.svg" alt="A fresh trace writer starts from the final outcome and works backward from the approved drawing to define every step and checked stand-in. A fresh trace checker audits every row until settled at Hard Stop 2. Then the integrated build runs the scenario once, applying checked stand-ins on any failure so every remaining step still runs.">
+							<img src="views/04-gate2-trace.svg" alt="The writer starts with the final result and works backward. The checker reviews the steps. The team runs them in forward order, recording failures and any substitute inputs.">
 						</div>
 					</div>
 					<div class="cards">
-						<article><h3>What happens</h3><p>A fresh writer works backward from the final outcome using only the approved drawing, a second agent checks every row, and then the combined build runs through the scenario once from start to finish.</p></article>
-						<article><h3>Why it matters</h3><p>Deriving expectations from the drawing — never from the builder's code — prevents grading your own homework, and stand-ins let one pass expose every defect at once.</p></article>
-						<article><h3>How edge cases are protected</h3><p>Hard Stop 2 blocks the run until every disagreement between writer and checker is settled, and failures after a stand-in are tagged separately from first-cause defects.</p></article>
+						<article><h3>What happens</h3><p>Start from the final result, such as “the count is still three after reopening.” Work back to what had to be saved, by whom and with what input.</p></article>
+						<article><h3>Why it matters</h3><p>Run the steps forward. A fresh log links the evidence to this build and this trace, so an earlier success cannot be mistaken for a test of the new version.</p></article>
+						<article><h3>How edge cases are protected</h3><p>If a step fails, a planned substitute can let later steps run in the test environment. Mark unreachable steps explicitly. A complete log can still describe a failed run.</p></article>
 					</div>
-				<div class="under-hood"><div class="uh-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-jump-modules="1">See all 14 modules →</a></div><div class="file-pills"><span class="file-pill"><code>scripts/lib/trace.ts</code><span>Trace row & run-log parser</span></span><span class="file-pill"><code>scripts/lib/markdown.ts</code><span>Extracts rows, fields & tables</span></span><span class="file-pill"><code>scripts/lib/gate1.ts</code><span>Cross-checks drawn step IDs</span></span></div></div>
+					<div class="under-hood">
+						<div class="uh-head"><strong>Related checks</strong><a href="#modules" data-jump-modules="1">All TypeScript files →</a></div>
+						<div class="file-pills">
+							<span class="file-pill"><code>scripts/lib/trace.ts</code><span>Required steps and run log</span></span>
+							<span class="file-pill"><code>scripts/lib/markdown.ts</code><span>Rows and fields</span></span>
+							<span class="file-pill"><code>scripts/lib/git.ts</code><span>Drawing and tested version</span></span>
+						</div>
+					</div>
 				</section>
 
 				<section class="view" id="gate3" hidden>
-					<h2>4. Gate 3 — Whole-Design Review, Fix Once &amp; Merge (Hard Stop 3)</h2>
-					<p>One fresh reviewer from another model family audits the entire build, findings are weighed mechanically, real defects are fixed once under a strict scope lock, and you authorize the exact final commit.</p>
+					<h2>Gate 3 · Review the build and decide whether to merge</h2>
+					<p>An independent reviewer checks the combined change and run log. The team fixes defects against the approved drawing and brings design changes back to you.</p>
 					<div class="frame">
 						<div class="diagram-tools" role="toolbar" aria-label="Diagram controls">
 							<button type="button" data-zoom="out" aria-label="Zoom out">−</button>
@@ -223,145 +256,144 @@
 							<output aria-label="Zoom level">100%</output>
 						</div>
 						<div class="canvas" role="application" aria-label="Gate 3 diagram. Arrow keys pan, plus and minus zoom, zero fits.">
-							<img src="views/05-gate3-review-merge.svg" alt="A fresh cross-family reviewer audits the whole build and synthetic run log. Every finding is weighed by path, likelihood, and cost: rare or unproven items stay as notes, while real defects go through a scope lock into one fix round, independent verification, and an unaided rerun. At Hard Stop 3 the owner authorizes the exact head, a bot pull request is approved with a signed receipt, and the merge queue ships it live.">
+							<img src="views/05-gate3-review-merge.svg" alt="A reviewer weighs each finding. The team fixes agreed defects, checks the result and repeats the scenario without substitutes. The owner decides whether the exact reviewed version may merge.">
 						</div>
 					</div>
 					<div class="cards">
-						<article><h3>What happens</h3><p>One independent reviewer inspects the whole feature at once. Every finding is weighed by real path, likelihood, and cost; only real fixes enter a single fix round, followed by an unaided rerun and your final merge approval.</p></article>
-						<article><h3>Why it matters</h3><p>Eliminates endless review ping-pong over 0.001% hypotheticals while ensuring the exact commit you authorize is the exact commit GitHub merges.</p></article>
-						<article><h3>How edge cases are protected</h3><p>A scope lock forbids fixes from sneaking in undrawn fields, flags, guards, or retries; notes never start fix rounds; and any push after approval automatically cancels approval in GitHub.</p></article>
+						<article><h3>What happens</h3><p>The reviewer asks what triggers each problem, how likely it is and what it would cost. A fix needs a concrete path and a rule from the drawing. Other findings stay visible as notes.</p></article>
+						<article><h3>Why it matters</h3><p>After fixes, rerun the full checks and repeat the scenario from the original state. Every step must pass with the expected inputs and no substitutes.</p></article>
+						<article><h3>How edge cases are protected</h3><p>Review the results, remaining notes and open questions. If the proposed version changes, the team checks it again and asks for a fresh decision.</p></article>
 					</div>
-				<div class="under-hood"><div class="uh-head"><strong>Major TypeScript files powering this stage</strong><a href="#modules" data-jump-modules="1">See all 14 modules →</a></div><div class="file-pills"><span class="file-pill"><code>scripts/lib/review.ts</code><span>Weighed findings & scope lock</span></span><span class="file-pill"><code>scripts/lib/trace.ts</code><span>Unaided rerun enforcement</span></span><span class="file-pill"><code>scripts/lib/report.ts</code><span>Blocks on fail, keeps notes</span></span></div></div>
+					<div class="under-hood">
+						<div class="uh-head"><strong>Related checks</strong><a href="#modules" data-jump-modules="1">All TypeScript files →</a></div>
+						<div class="file-pills">
+							<span class="file-pill"><code>scripts/lib/review.ts</code><span>Reviewed changes and fixes</span></span>
+							<span class="file-pill"><code>scripts/lib/trace.ts</code><span>Unaided rerun log</span></span>
+							<span class="file-pill"><code>scripts/lib/report.ts</code><span>Failures and notes</span></span>
+						</div>
+					</div>
 				</section>
 
 				<section class="view" id="safeguards" hidden>
-					<h2>Key Safeguards Built Into Time Warp</h2>
-					<p>Every rule below is enforced by a mechanical check or GitHub setting — never left to memory or prose alone.</p>
+					<h2>How to read the checks</h2>
+					<p>The tools compare versions, plans and recorded results. People still need to judge the design, examine the evidence and make decisions.</p>
 					<div class="safeguards">
-						<article><h3>Three Hard Stops That Never Merge</h3><p>Gate 1 stops for owner drawing approval, Gate 2 stops until the backward expected trace is settled, and Gate 3 stops for owner merge authorization on the exact verified commit.</p></article>
-						<article><h3>Two-Key Gate 1 Proof</h3><p>Every builder verifies the owner's approved drawing commit before editing a single file. If the proof is blank, tampered, or missing from its history, the builder stops immediately without changing anything.</p></article>
-						<article><h3>Mechanical Weighing of Findings</h3><p>Every review finding must state its concrete path, likelihood, and cost. Rare, cheap, or unproven items automatically become pull request notes and can never trigger a fix round.</p></article>
-						<article><h3>Strict Fix Scope Lock &amp; Round Cap</h3><p>A fix round may never invent undrawn saved fields, flags, guards, retries, or halts. If a defect needs a design change, it routes back to the owner instead of silently growing scope, and repeat loops halt after three rounds.</p></article>
-						<article><h3>Bot Pull Requests &amp; Pinned Approvals</h3><p>Workers open pull requests under a dedicated bot identity while your account approves the exact reviewed commit with a recorded builder/reviewer family receipt. Any new push automatically dismisses approval until re-verified.</p></article>
+						<article><h3>A preview visit records access</h3><p>The board check compares the mounted page and its assets to the drawing, looks for the matching decision card and checks when the preview was opened. The coordinator must confirm your actual words of approval.</p></article>
+						<article><h3>A file list sets a boundary</h3><p>The lane check compares the net changes between two commits. It catches unexpected paths. A reviewer still needs to check the behavior and the handoffs between lanes.</p></article>
+						<article><h3>A run log needs evidence</h3><p>A new build or a changed trace needs a fresh log. The tool checks row order, recorded observations and use of substitutes. The runner supplies evidence of what actually happened.</p></article>
+						<article><h3>A finding needs a decision</h3><p>A note stays in the review. A fix must restore an agreed rule. Plan one fix round. If a third round seems necessary, stop and revisit the design with the owner.</p></article>
+						<article><h3>A merge decision applies to one version</h3><p>The coordinator checks the exact version before approving the pull request and follows the repository’s merge rules. Verify the deployed behavior separately.</p></article>
 					</div>
 				</section>
 
-				
 				<section class="view" id="modules" hidden>
-					<h2>Major TypeScript Files &amp; What They Consist Of</h2>
-					<p>Every mechanical check in Time Warp runs on zero-dependency native TypeScript (14 files, 2,077 lines total) with 241 passing self-tests.</p>
-					
-  <div class="mod-group">
-    <h3>Entrypoint & Scaffolding</h3>
-    <div class="mod-list">
-      
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/tw.ts</code><span class="mod-lines">127 lines</span></div>
-          <div class="mod-role">CLI router & exit-code contract</div>
-          <p>Parses flags for all 7 subcommands (init, lock, check-gate1, check-proof, check-trace, check-review, check-fix), formats plain or JSON output, and enforces exit codes 0 (pass), 1 (fail), and 2 (usage error).</p>
-        </article>
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/scaffold.ts</code><span class="mod-lines">53 lines</span></div>
-          <div class="mod-role">Drawing folder generator</div>
-          <p>Copies the 10-file drawing template with unfilled slot markers, derives a step prefix, and pins the default branch base commit.</p>
-        </article>
-    </div>
-  </div>
-
-  <div class="mod-group">
-    <h3>Gate 1 — Drawing, Probes, Plan & Blueprint</h3>
-    <div class="mod-list">
-      
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/gate1.ts</code><span class="mod-lines">163 lines</span></div>
-          <div class="mod-role">Master Gate 1 orchestrator</div>
-          <p>Checks all 7 prose docs, unfilled slots, stable step IDs, probes, plan, blueprint, and privacy, then computes the deterministic drawing tree digest receipt.</p>
-        </article>
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/probes.ts</code><span class="mod-lines">269 lines</span></div>
-          <div class="mod-role">Base probe & 3 negative-control engine</div>
-          <p>Parses the probe fence, checks lock hashes, runs base repository checks, and automatically executes the 3 deliberate failure tests (inverted row, missing fence, dropped row).</p>
-        </article>
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/grep-worker.ts</code><span class="mod-lines">27 lines</span></div>
-          <div class="mod-role">Parallel worker-thread runner</div>
-          <p>Runs git pattern searches in parallel across CPU cores so large drawings verify in under a second.</p>
-        </article>
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/plan.ts</code><span class="mod-lines">216 lines</span></div>
-          <div class="mod-role">Parallel lane & slice validator</div>
-          <p>Validates base commit pin, exclusive file ownership across lanes, acyclic slice dependencies, and full step coverage.</p>
-        </article>
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/blueprint.ts</code><span class="mod-lines">255 lines</span></div>
-          <div class="mod-role">Visual blueprint auditor</div>
-          <p>Checks offline self-containment, Progress Board theme-sync handshake, SVG shape overlap detection, and plain-English jargon screening.</p>
-        </article>
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/privacy.ts</code><span class="mod-lines">57 lines</span></div>
-          <div class="mod-role">Public-repo privacy scanner</div>
-          <p>Scans drawing files for private markers, tokens or secrets, and hardcoded local home paths.</p>
-        </article>
-    </div>
-  </div>
-
-  <div class="mod-group">
-    <h3>Parallel Build — Two-Key Approval Guard</h3>
-    <div class="mod-list">
-      
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/proof.ts</code><span class="mod-lines">117 lines</span></div>
-          <div class="mod-role">Builder two-key refusal check</div>
-          <p>Reads the Gate 1 Proof block on every slice brief, verifies approved commit ancestry and receipt digest, and halts with a blocked status if anything is missing or tampered.</p>
-        </article>
-    </div>
-  </div>
-
-  <div class="mod-group">
-    <h3>Gate 2 — Backward Trace & Single-Pass Run</h3>
-    <div class="mod-list">
-      
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/trace.ts</code><span class="mod-lines">198 lines</span></div>
-          <div class="mod-role">Expected trace & run-log verifier</div>
-          <p>Parses backward-derived trace rows and run logs, checks drawing citations, saved fields, effects, stand-ins, checker agreement, and enforces clean unaided reruns.</p>
-        </article>
-    </div>
-  </div>
-
-  <div class="mod-group">
-    <h3>Gate 3 — Review Weighing & Fix Scope Lock</h3>
-    <div class="mod-list">
-      
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/review.ts</code><span class="mod-lines">174 lines</span></div>
-          <div class="mod-role">Review & fix-brief validator</div>
-          <p>Parses weighed finding lines, confirms only drawn code defects enter fixes, and rejects smuggled notes, missing scope locks, or a third repeat round.</p>
-        </article>
-    </div>
-  </div>
-
-  <div class="mod-group">
-    <h3>Shared Core Utilities</h3>
-    <div class="mod-list">
-      
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/git.ts</code><span class="mod-lines">207 lines</span></div>
-          <div class="mod-role">Unified Git & folder reader</div>
-          <p>Reads drawings from either a working folder or a pinned git commit in one pass, plus ancestry and repository root helpers.</p>
-        </article>
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/markdown.ts</code><span class="mod-lines">133 lines</span></div>
-          <div class="mod-role">Zero-dependency Markdown parser</div>
-          <p>Extracts sections, key/value fields, tables, fenced blocks, and unfilled template slots without external packages.</p>
-        </article>
-        <article class="mod-card">
-          <div class="mod-top"><code>scripts/lib/report.ts</code><span class="mod-lines">81 lines</span></div>
-          <div class="mod-role">Fail vs. note result engine</div>
-          <p>Accumulates ok, fail, and note findings, formats compact receipts, and keeps non-blocking notes separate from blocking failures.</p>
-        </article>
-    </div>
-  </div>
+					<h2>TypeScript files</h2>
+					<p>Run <code>node scripts/tw.ts help</code> from the Time Warp folder for current commands and options. These files implement the checks.</p>
+					<div class="mod-group">
+						<h3>Commands and setup</h3>
+						<div class="mod-list">
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/tw.ts</code></div>
+								<div class="mod-role">Command line</div>
+								<p>Routes commands, checks options and prints text or JSON. Exit codes are 0 for pass, 1 for fail and 2 for a usage error.</p>
+							</article>
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/scaffold.ts</code></div>
+								<div class="mod-role">Drawing folder</div>
+								<p>Creates the drawing from templates and sets a starting commit and step prefix.</p>
+							</article>
+						</div>
+					</div>
+					<div class="mod-group">
+						<h3>Gate 1 · Drawing and preview</h3>
+						<div class="mod-list">
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/gate1.ts</code></div>
+								<div class="mod-role">Drawing check</div>
+								<p>Checks required pages, step IDs, unfinished slots and supporting files. Reports a digest of the drawing.</p>
+							</article>
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/board.ts</code></div>
+								<div class="mod-role">Progress Board</div>
+								<p>Compares mounted files with the drawing, checks the decision card and looks for a recent visit on the configured port.</p>
+							</article>
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/probes.ts</code></div>
+								<div class="mod-role">Starting code</div>
+								<p>Checks locked search patterns at the base commit. Deliberately inverts an expectation, removes a table fence and drops a row to test failure detection.</p>
+							</article>
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/grep-worker.ts</code></div>
+								<div class="mod-role">Parallel searches</div>
+								<p>Runs Git pattern searches in worker threads.</p>
+							</article>
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/plan.ts</code></div>
+								<div class="mod-role">Lane plan</div>
+								<p>Checks the base commit, file ownership, step coverage and dependency order.</p>
+							</article>
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/blueprint.ts</code></div>
+								<div class="mod-role">Offline page</div>
+								<p>Checks local assets, theme support, diagram layout and technical terms in owner-facing text.</p>
+							</article>
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/privacy.ts</code></div>
+								<div class="mod-role">Privacy scan</div>
+								<p>Flags known secret patterns, local home paths and configured private terms.</p>
+							</article>
+						</div>
+					</div>
+					<div class="mod-group">
+						<h3>Build lanes</h3>
+						<div class="mod-list">
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/proof.ts</code></div>
+								<div class="mod-role">Builder brief</div>
+								<p>Checks approval references, commit ancestry and the local drawing. Repeats the base checks and matches a named slice to the plan.</p>
+							</article>
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/lanes.ts</code></div>
+								<div class="mod-role">Schedule and scope</div>
+								<p>Shows immediate starts, waits and shared steps. Compares a lane’s net file changes with its assigned paths.</p>
+							</article>
+						</div>
+					</div>
+					<div class="mod-group">
+						<h3>Gates 2 and 3 · Run and review</h3>
+						<div class="mod-list">
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/trace.ts</code></div>
+								<div class="mod-role">Scenario and run log</div>
+								<p>Checks required steps and citations. Creates a log tied to the build and trace, then checks recorded results and whether the rerun used any assistance.</p>
+							</article>
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/review.ts</code></div>
+								<div class="mod-role">Findings and fix brief</div>
+								<p>Checks the reviewed version and cited rules. Compares each finding in the fix brief with the review and checks the scope and round limit.</p>
+							</article>
+						</div>
+					</div>
+					<div class="mod-group">
+						<h3>Shared utilities</h3>
+						<div class="mod-list">
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/git.ts</code></div>
+								<div class="mod-role">Git and drawing files</div>
+								<p>Reads a local folder or a committed drawing and checks revision history.</p>
+							</article>
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/markdown.ts</code></div>
+								<div class="mod-role">Document reader</div>
+								<p>Extracts headings, fields, tables, fenced blocks and unfinished template slots.</p>
+							</article>
+							<article class="mod-card">
+								<div class="mod-top"><code>scripts/lib/report.ts</code></div>
+								<div class="mod-role">Check results</div>
+								<p>Separates failures that block progress from notes that need attention.</p>
+							</article>
+						</div>
+					</div>
 				</section>
 
 				<footer>

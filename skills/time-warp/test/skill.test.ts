@@ -17,7 +17,7 @@ const prose = ['SKILL.md', ...files.filter((name) => name.startsWith('templates/
 
 describe('SKILL.md and the templates', () => {
   test('name only commands the tool has', () => {
-    assert.deepEqual(commands, ['init', 'lock', 'check-gate1', 'check-proof', 'check-trace', 'check-review', 'check-fix']);
+    assert.deepEqual(commands, ['init', 'lock', 'check-gate1', 'lanes', 'check-proof', 'check-trace', 'check-review', 'check-fix']);
     for (const name of prose) {
       for (const [, command = ''] of read(name).matchAll(/`tw ([a-z][a-z0-9-]*)/g)) assert.ok(commands.includes(command) || command === 'help', `${name} names \`tw ${command}\``);
     }

@@ -7,7 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import { BLOCKED, checkProof, readProof } from '../scripts/lib/proof.ts';
 import type { ProofFacts } from '../scripts/lib/proof.ts';
 import type { Report } from '../scripts/lib/report.ts';
-import { assertFail, assertNote, assertPass, gate1, makeRepo, tempDir } from './helpers.ts';
+import { assertFail, assertPass, currentState, gate1, makeRepo, tempDir } from './helpers.ts';
 import type { DrawingFixture, Repo } from './helpers.ts';
 
 let repo: Repo;
@@ -38,28 +38,42 @@ const good = (): Proof => ({
 });
 
 interface BriefOptions {
+  title?: string;
   heading?: string;
   /** Writes the proof lines in another shape, such as the earlier template's bold labels. */
   render?(proof: Proof): string[];
 }
 
-function brief(change: (proof: Proof) => void = () => {}, { heading = '## Gate 1 Proof', render }: BriefOptions = {}): string {
+function brief(change: (proof: Proof) => void = () => {}, { title = 'Slice 1 · Save a note', heading = '## Gate 1 Proof', render }: BriefOptions = {}): string {
   const proof = good();
   change(proof);
   const lines = render ? render(proof) : Object.entries(proof).filter(([, value]) => value !== undefined).map(([key, value]) => `- ${key}: ${value}`);
   count += 1;
   const file = join(repo.root, `brief-${count}.md`);
-  writeFileSync(file, `# Slice 1 · Save a note\n\n${heading}\n\n${lines.join('\n')}\n\n## Build\n\n- Slice: Save a note\n`);
+  writeFileSync(file, `# ${title}\n\n${heading}\n\n${lines.join('\n')}\n\n## Build\n\n- Slice: Save a note\n`);
   return file;
 }
 
 const check = (file: string) => checkProof(file, { repo: repo.root });
+
+function approvedBrief(lane: Repo, plan: DrawingFixture, repos?: Map<string, string>): string {
+  const at = lane.commit('approved');
+  const gate = gate1(plan, { at, repos });
+  assertPass(gate);
+  return brief((proof) => {
+    proof.drawing = plan.dir;
+    proof.approved_drawing_sha = at;
+    proof.gate1_receipt = gate.facts.receipt;
+  });
+}
 
 describe('a brief with a true proof', () => {
   test('passes, and the last line names the approved commit', () => {
     const report = check(brief());
     assertPass(report);
     assert.equal(report.facts.receipt, `GATE1 PROOF OK ${approved.slice(0, 12)}`);
+    assert.deepEqual(report.facts.slice, drawing.spec.plan.slices[0]);
+    assert.match(report.render(), /lane-a · DN-1 · write only src\/save.ts, src\/save.test.ts/);
     assert.match(report.render(), /approved drawing [0-9a-f]{12} is an ancestor of HEAD/);
     assert.match(report.render(), /4\/4 probes match/);
   });
@@ -68,6 +82,26 @@ describe('a brief with a true proof', () => {
     // HEAD already holds src/save.ts, which the drawing probes as absent at the base.
     assert.equal(repo.git('cat-file', '-t', 'HEAD:src/save.ts'), 'blob');
     assertPass(check(brief()));
+  });
+
+  test('replays other repositories at their own pins, with the same mappings used at Gate 1', () => {
+    const consumer = makeRepo();
+    const producer = makeRepo();
+    try {
+      producer.write({ 'src/display.ts': 'export function displayNote() {}' });
+      const pin = producer.commit('display contract');
+      const repos = new Map([['display', producer.root]]);
+      const plan = consumer.drawing({
+        spec: ({ probes }) => probes.push('K-display|display|present|src/display.ts|export function displayNote'),
+        files: (files, { probes }) => { files['current-state.md'] = currentState(probes, { pins: [`display ${pin}`] }); },
+      });
+      const file = approvedBrief(consumer, plan, repos);
+      assertFail(checkProof(file, { repo: consumer.root }), 'probes', /not in the checkout/);
+      assertPass(checkProof(file, { repo: consumer.root, repos }));
+    } finally {
+      consumer.remove();
+      producer.remove();
+    }
   });
 
   test('reads the bold labels the earlier template used', () => {
@@ -97,6 +131,58 @@ describe('a brief that must block the builder', () => {
 
   test('a short SHA', () => {
     blocked(check(brief((proof) => { proof.approved_drawing_sha = approved.slice(0, 12); })), 'proof', /approved_drawing_sha must be the full 40-hex commit/);
+  });
+
+  test('an extra digit or a second competing commit', () => {
+    for (const value of [`${approved}0`, `${approved} or ${repo.base}`]) {
+      blocked(check(brief((proof) => { proof.approved_drawing_sha = value; })), 'proof', /full 40-hex commit/);
+    }
+  });
+
+  test('an empty or unknown Slice title cannot claim a real approval', () => {
+    for (const title of ['Slice ·', 'Slice 1 · Save all notes']) {
+      blocked(check(brief(undefined, { title })), 'brief', /slice title.*plan\.json/i);
+    }
+  });
+
+  test('a base present in Git but absent from the lane history', () => {
+    const lane = makeRepo();
+    try {
+      const base = lane.git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'unmerged prerequisite');
+      const plan = lane.drawing({ spec: ({ plan }) => { plan.base = base; } });
+      const file = approvedBrief(lane, plan);
+      blocked(checkProof(file, { repo: lane.root }), 'checkout', /plan base .* is not an ancestor/);
+      lane.git('merge', '--no-edit', base);
+      assertPass(checkProof(file, { repo: lane.root }));
+    } finally {
+      lane.remove();
+    }
+  });
+
+  test('a different base, lane count or slice count than the approved plan', () => {
+    for (const key of ['base', 'lanes', 'slices']) {
+      const file = brief((proof) => { proof.gate1_receipt = receipt.replace(new RegExp(`${key}=\\S+`), `${key}=9`); });
+      blocked(check(file), 'proof', key === 'base' ? /names base 9/ : new RegExp(`names 9 ${key}`));
+    }
+  });
+
+  test('a changed drawing blocks dispatch, while the question log can grow between slices', () => {
+    const lane = makeRepo();
+    try {
+      const plan = lane.drawing();
+      const file = approvedBrief(lane, plan);
+      const verify = () => checkProof(file, { repo: lane.root });
+      lane.write({ [`${plan.dir}/questions.md`]: 'What if a note is blank?' });
+      lane.commit('open question');
+      assertPass(verify());
+      lane.write({ [`${plan.dir}/flows.md`]: 'DN-1 now overwrites old notes.' });
+      blocked(verify(), 'checkout', /flows\.md/);
+      lane.commit('unapproved change');
+      lane.write({ [`${plan.dir}/flows.md`]: plan.files['flows.md'] });
+      blocked(verify(), 'checkout', /flows\.md/);
+    } finally {
+      lane.remove();
+    }
   });
 
   test('an unfilled template', () => {
@@ -133,6 +219,14 @@ describe('a brief that must block the builder', () => {
 
   test('a receipt without all three controls', () => {
     blocked(check(brief((proof) => { proof.gate1_receipt = receipt.replace('controls=3/3', 'controls=2/3'); })), 'proof', /does not show controls=3\/3/);
+  });
+
+  test('a receipt with competing bases or an invalid board port', () => {
+    blocked(check(brief((proof) => { proof.gate1_receipt = `${receipt} base=999999999999`; })), 'proof', /names base/);
+    blocked(check(brief((proof) => {
+      proof.board = 'tmp/board';
+      proof.gate1_receipt = `${receipt} board=unknown`;
+    })), 'proof', /does not show board=<port>/);
   });
 
   test('a receipt taken from the working tree, not the approved commit', () => {
@@ -191,7 +285,19 @@ describe('reading the proof block', () => {
     assert.equal(readProof('## Build\n\n- drawing: docs/x\n'), null);
   });
 
-  test('a legacy brief that names no folder is a note, because the projection cannot be rerun', () => {
+  test('legacy fields must describe passing checks', () => {
+    for (const [projection, controls] of [['no', 'yes'], ['4/4', '2/3'], ['3/4', 'yes'], ['failed', 'no']]) {
+      const report = check(brief((proof) => {
+        proof.gate1_receipt = undefined;
+        proof.projection_passed = projection;
+        proof.negative_controls_3_of_3 = controls;
+      }));
+      assertFail(report, 'proof', /projection|controls/);
+      assert.equal(report.facts.receipt, BLOCKED);
+    }
+  });
+
+  test('a legacy brief cannot pass without a drawing to replay', () => {
     const report = check(brief(() => {}, {
       render: (proof) => [
         `- **Approved drawing commit SHA:** \`${proof.approved_drawing_sha}\``,
@@ -201,7 +307,7 @@ describe('reading the proof block', () => {
         '- **Negative controls passed (3/3):** yes',
       ],
     }));
-    assertPass(report);
-    assertNote(report, 'projection', /names no drawing folder, so the base projection was not rerun/);
+    assertFail(report, 'proof', /drawing is empty/);
+    assert.equal(report.facts.receipt, BLOCKED);
   });
 });

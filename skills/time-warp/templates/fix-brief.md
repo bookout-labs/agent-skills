@@ -6,20 +6,20 @@
 
 FORBIDDEN: no new saved field, flag, guard, retry or halt that the approved drawing does not name. If a fix needs one, stop that fix and add the decision to the question list.
 
-`tw check-fix <this file> --review <review>` must pass before dispatch.
+Copy the reviewed candidate and every labelled line exactly, including its location, title and drawn ID. Use the full drawing commit from the owner's approval for `--at`. Run `tw check-fix <this file> --review <review> --drawing <drawing> --at <approved-sha>` before dispatch. Start the fix branch at the reviewed candidate. If its head differs before the first edit, report the mismatch.
 
 ## Fixes
 
-Copy each `-> fix` line from the review, unchanged.
+For each fix, reproduce the failure on the candidate, then prove the same case passes after the change. Group findings with a shared cause into one correction and keep each ID.
 
 - {{fill: F01 · code · path / likelihood / cost -> fix · drawn: step}}
 
 ## Carried, not built
 
-Copy every other finding, unchanged. A note never starts a fix.
+Carry every note. A note never starts a fix. If none remain, remove the example line below.
 
 - {{fill: F02 · trace · path / likelihood / cost -> note}}
 
 ## Report
 
-Give the fix branch and head, each fix's proof command with its result, and confirm that no undrawn field, flag, guard, retry or halt was added.
+Give the fix branch and head. For each ID include the proof command, its before and after results and any unverified behavior. Confirm that the changes stay within the approved drawing.
