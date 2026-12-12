@@ -205,3 +205,19 @@ export function uncommitted(drawing: Drawing): string[] {
   const { status, stdout } = git(drawing.root, ['status', '--porcelain', '-z', '--', drawing.rel || '.']);
   return status === 0 ? stdout.split('\0').filter(Boolean).map((line) => line.slice(3)) : [];
 }
+
+/** Tracked changes since approval. The question log stays open while lanes build.
+ * A builder checks both HEAD and local edits. A reviewer checks the named candidate only. */
+export function drawingChanges(drawing: Drawing, head?: string): string[] {
+  const { root, at, rel } = drawing;
+  if (!root || !at) throw new UsageError('A committed drawing is required to check for changes.');
+  const changed = new Set<string>();
+  for (const target of head === undefined ? [['HEAD'], []] : [[head]]) {
+    const { status, stdout } = git(root, ['diff', '--name-only', '--no-renames', '-z', at, ...target, '--', `:(literal)${rel}/`]);
+    if (status !== 0) throw new UsageError(`Cannot compare ${drawing.label} with ${target[0] ?? 'the working tree'}.`);
+    for (const path of stdout.split('\0')) {
+      if (path && path !== `${rel}/questions.md`) changed.add(path.slice(rel.length + 1));
+    }
+  }
+  return [...changed];
+}

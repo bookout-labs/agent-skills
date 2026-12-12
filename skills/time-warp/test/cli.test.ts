@@ -2,11 +2,11 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import type { Item } from '../scripts/lib/report.ts';
-import { cli, currentState, makeRepo, SKILL } from './helpers.ts';
+import { cli, currentState, makeRepo, SKILL, tempDir, template } from './helpers.ts';
 import type { DrawingFixture, Repo } from './helpers.ts';
 
 let repo: Repo;
@@ -19,7 +19,7 @@ before(() => {
 });
 after(() => repo.remove());
 
-const COMMANDS = ['init', 'lock', 'check-gate1', 'check-proof', 'check-trace', 'check-review', 'check-fix'];
+const COMMANDS = ['init', 'project', 'lock', 'check-gate1', 'lanes', 'check-proof', 'check-trace', 'check-review', 'check-fix'];
 
 describe('usage', () => {
   test('help lists every command and exits 0', () => {
@@ -43,7 +43,7 @@ describe('usage', () => {
   });
 
   test('a missing argument exits 2 and says what to name', () => {
-    const wanted: Record<string, RegExp> = { init: /Name a folder for the drawing/, lock: /Name a drawing folder/, 'check-gate1': /Name a drawing folder/, 'check-proof': /Name the brief/, 'check-trace': /Name the expected trace/, 'check-review': /Name the review/, 'check-fix': /Name the fix brief/ };
+    const wanted: Record<string, RegExp> = { init: /Name a folder for the drawing/, project: /Name a file for the project sheet/, lock: /Name a drawing folder/, 'check-gate1': /Name a drawing folder/, lanes: /Name a drawing folder/, 'check-proof': /Name the brief/, 'check-trace': /Name the expected trace/, 'check-review': /Name the review/, 'check-fix': /Name the fix brief/ };
     for (const command of COMMANDS) {
       const { code, err } = cli(command);
       assert.equal(code, 2, command);
@@ -60,10 +60,54 @@ describe('usage', () => {
     }
   });
 
+  test('refuses ignored, empty and ambiguous constraints', () => {
+    for (const args of [['--at', 'HEAD', '--at', 'main'], ['--at', ''], ['--unaided'], ['extra']]) {
+      assert.equal(cli('check-gate1', good.path, ...args).code, 2, args.join(' '));
+    }
+  });
+
   test('--repo takes label=checkout', () => {
     const { code, err } = cli('check-gate1', good.path, '--repo', 'just-a-path');
     assert.equal(code, 2);
     assert.match(err, /--repo takes <label>=<checkout>/);
+  });
+});
+
+describe('project', () => {
+  test('creates just the sheet in new folders outside Git, with the supplied title and JSON output', (t) => {
+    const root = tempDir();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const dir = join(root, 'Field notes', '2026');
+    const file = join(dir, '7.md');
+    const title = 'Café $& Co. — 10 a.m. opening';
+    const result = spawnSync(process.execPath, [join(SKILL, 'scripts/tw.ts'), 'project', 'Field notes/2026/7.md', '--title', title, '--json'], {
+      cwd: root, env: { ...process.env, PATH: '' }, encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.deepEqual([report.command, report.passed, report.facts], ['project', true, { file, title }]);
+    assert.deepEqual(readdirSync(dir), ['7.md']);
+    assert.equal(readFileSync(file, 'utf8'), '# ' + title + template('project.md').slice('# Time Warp project'.length));
+  });
+
+  test('keeps the default sheet intact in a checkout and never overwrites later edits', () => {
+    const file = join(repo.root, 'project.md');
+    const result = cli('project', file);
+    assert.equal(result.code, 0);
+    assert.match(result.out, /Describe the finished outcome/);
+    assert.equal(readFileSync(file, 'utf8'), template('project.md'));
+    writeFileSync(file, 'Already filled in');
+    const again = cli('project', file, '--title', 'Another project');
+    assert.equal(again.code, 2);
+    assert.match(again.err, /already exists/);
+    assert.equal(readFileSync(file, 'utf8'), 'Already filled in');
+  });
+
+  test('rejects empty and multiline headings, and software-only flags', () => {
+    const file = join(repo.root, 'bad-title.md');
+    for (const args of [['--title', ' '], ['--title', 'One\nTwo'], ['--base', 'HEAD']]) {
+      assert.equal(cli('project', file, ...args).code, 2);
+    }
   });
 });
 
@@ -166,22 +210,27 @@ describe('the other commands, end to end', () => {
   });
 
   test('check-trace, check-review and check-fix pass and fail through the CLI', () => {
+    const approved = repo.commit('drawing approved for review');
     const trace = join(repo.root, 'cli-trace.md');
-    writeFileSync(trace, `- drawing_sha: ${repo.base}\n\n## Final result\n\nOne note.\n\n## Row S01 · Save\n\n- **Drawing** DN-1\n- **Inputs** text\n- **Result** saved\n- **Saved fields** text\n- **Effects** one note\n- **Next** end\n- **Stand-in** insert the row\n- **Check** agree\n`);
+    writeFileSync(trace, `- drawing_sha: ${approved}\n\n## Final result\n\nOne note.\n\n## Row S01 · Save\n\n- **Drawing** DN-1\n- **Inputs** text\n- **Result** saved\n- **Saved fields** text\n- **Effects** one note\n- **Next** end\n- **Stand-in** insert the row\n- **Check** agree\n`);
     const log = join(repo.root, 'cli-run.md');
-    writeFileSync(log, '| Row | Status | Stand-in applied |\n| --- | --- | --- |\n| S01 | fail-first | inserted the row |\n');
-    assert.equal(cli('check-trace', trace, '--drawing', good.path, '--run', log).code, 0);
-    const unaided = cli('check-trace', trace, '--run', log, '--unaided');
+    assert.equal(cli('lanes', good.path, '--at', approved).code, 0);
+    assert.equal(cli('lanes', good.path, '--at', approved, '--lane', 'lane-a', '--from', approved, '--head', approved).code, 0);
+    const args = ['check-trace', trace, '--drawing', good.path, '--at', approved];
+    assert.equal(cli(...args, '--start-log', log).code, 0);
+    writeFileSync(log, readFileSync(log, 'utf8').replace(/^\| S01 .*$/m, '| S01 | refused blank | none | fail-first | inserted the row |'));
+    assert.equal(cli(...args, '--run', log).code, 0);
+    const unaided = cli(...args, '--run', log, '--unaided');
     assert.equal(unaided.code, 1);
     assert.match(unaided.out, /not unaided: S01 fail-first/);
 
     const review = join(repo.root, 'cli-review.md');
     const finding = '- F01 · code · a blank note / every run / it is saved -> fix · drawn: DN-1';
-    writeFileSync(review, `- candidate: ${repo.base}\n- drawing_sha: ${repo.base}\n- diff_base: ${repo.base}\n- verdict: changes\n\n${finding}\n- F02 · rig · the clock / some runs / a late save -> note\n`);
+    writeFileSync(review, `- candidate: ${approved}\n- drawing_sha: ${approved}\n- diff_base: ${repo.base}\n- verdict: changes\n\n${finding}\n- F02 · rig · the clock / some runs / a late save -> note\n`);
     assert.equal(cli('check-review', review, '--drawing', good.path, '--repo', repo.root).code, 0);
 
     const fix = join(repo.root, 'cli-fix.md');
-    writeFileSync(fix, `- round: 1\n\nFORBIDDEN: no new saved field, flag, guard, retry or halt the drawing does not name.\n\n${finding}\n`);
+    writeFileSync(fix, `- candidate: ${approved}\n- round: 1\n\nFORBIDDEN: no new saved field, flag, guard, retry or halt the drawing does not name.\n\n${finding}\n`);
     const dropped = cli('check-fix', fix, '--review', review, '--drawing', good.path);
     assert.equal(dropped.code, 1);
     assert.match(dropped.out, /missing F02/);

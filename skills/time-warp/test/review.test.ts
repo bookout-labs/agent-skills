@@ -7,16 +7,19 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { checkFix, checkReview, parseFindings } from '../scripts/lib/review.ts';
-import { assertFail, assertNote, assertOnlyFail, assertPass, makeRepo } from './helpers.ts';
+import { assertFail, assertNote, assertOnlyFail, assertPass, makeRepo, SKILL } from './helpers.ts';
 import type { DrawingFixture, Repo } from './helpers.ts';
 
 let repo: Repo;
 let drawing: DrawingFixture;
+let approved: string;
 let candidate: string;
 let count = 0;
 before(() => {
   repo = makeRepo();
   drawing = repo.drawing();
+  approved = repo.commit('approved drawing');
+  repo.git('update-ref', 'refs/remotes/origin/main', repo.base);
   repo.write({ 'src/save.ts': 'export function saveNote() {}\n' });
   candidate = repo.commit('integrated head');
 });
@@ -33,8 +36,12 @@ function file(name: string, text: string): string {
   return path;
 }
 
+function pins(tip = candidate, drawingSha = approved, base = repo.base): string[] {
+  return [`- candidate: ${tip}`, `- drawing_sha: ${drawingSha}`, `- diff_base: ${base}`, '- verdict: changes'];
+}
+
 function review(lines = [FIX, NOTE, QUESTION], { verdict = 'changes', head, extra = '' }: { verdict?: string; head?: string[]; extra?: string } = {}): string {
-  const header = head ?? [`- candidate: ${candidate}`, `- drawing_sha: ${repo.base}`, `- diff_base: ${repo.base}`, `- verdict: ${verdict}`];
+  const header = head ?? [...pins().slice(0, 3), `- verdict: ${verdict}`];
   return file('review.md', ['# Whole-design review · deal notes', '', ...header, '', ...lines, '', extra].join('\n'));
 }
 
@@ -123,6 +130,24 @@ describe('a review that is not weighed', () => {
     assertOnlyFail(report, 'findings', /F01: cites DN-9, which flows\.md does not define/);
   });
 
+  test('a ruling is allowed, but invented prefixes and prose alone cannot authorize a fix', () => {
+    const check = (id: string) => checkReview(review([FIX.replace('DN-1', id)]), { drawing: drawing.path });
+    assertPass(check('D-1'));
+    assertFail(check('DN-1, XX-1'), 'findings', /XX-1/);
+    assertFail(check('D-8'), 'findings', /D-8/);
+    assertFail(check('use common sense'), 'findings', /step or ruling ID/);
+  });
+
+  test('an uncommitted addition to the drawing cannot justify a fix', () => {
+    const flows = `${drawing.dir}/flows.md`;
+    repo.write({ [flows]: drawing.files['flows.md'] + '\n## DN-8 New rule\n' });
+    try {
+      assertFail(checkReview(review([FIX.replace('DN-1', 'DN-8')]), { drawing: drawing.path }), 'findings', /DN-8/);
+    } finally {
+      repo.write({ [flows]: drawing.files['flows.md'] });
+    }
+  });
+
   test('a rare path marked fix is a note to the reader', () => {
     const report = one('- F01 · code · two saves in one second / only after a double click / one note is shown twice -> fix · drawn: DN-1');
     assertPass(report);
@@ -141,7 +166,8 @@ describe('a review that is not weighed', () => {
 
 // weigh.ts (the orchestrate weigher) prints `- <path> / <likelihood> / <cost> -> fix|note (<location> — <title>[; demoted: <reason>])`.
 // The reviewer adds `F01 · <cause> ·` in front and `· drawn: <step>` after a fix; check-review must read that line as is.
-const WEIGH = process.env.TIME_WARP_WEIGH ?? join(homedir(), '.claude/orchestrate/bin/weigh.ts');
+const bundled = join(SKILL, '../../bin/weigh.ts');
+const WEIGH = process.env.TIME_WARP_WEIGH ?? (existsSync(bundled) ? bundled : join(homedir(), '.claude/orchestrate/bin/weigh.ts'));
 const WEIGHED_FIX = '- a blank note from the deal page / every run / lost work -> fix (src/save.ts:1 — saveNote() keeps a blank note)';
 
 describe('a review built from weigh.ts output', () => {
@@ -191,6 +217,47 @@ describe('a review built from weigh.ts output', () => {
 });
 
 describe('the review header', () => {
+  test('--at checks the independent approval, even when another candidate contains an identical drawing', () => {
+    const options = { at: approved, drawing: drawing.path, repo: repo.root };
+    const wrong = review(undefined, { head: pins(candidate, candidate) });
+    assertPass(checkReview(review(), options));
+    assertFail(checkReview(wrong, options), 'header', /drawing_sha.*--at/);
+    assertFail(checkReview(review(), { at: approved.slice(0, 8) }), 'header', /40-hex.*--at/);
+    assertFail(checkFix(fix(), { at: approved, review: wrong }), 'fixes', /drawing_sha.*--at/);
+    assertFail(checkFix(fix(), { at: approved }), 'scope', /--review/);
+  });
+
+  test('the review must cover HEAD, the approved drawing ancestry and the actual merge base', () => {
+    const check = (head: string[]) => checkReview(review([FIX], { head }), { repo: repo.root });
+    assertFail(check(pins(approved)), 'header', /candidate.*HEAD/);
+    const other = repo.git('commit-tree', 'HEAD^{tree}', '-m', 'unrelated drawing');
+    assertFail(check(pins(candidate, other)), 'header', /drawing_sha.*ancestor/);
+    assertFail(check(pins(candidate, approved, approved)), 'header', /diff_base.*origin\/main/);
+    assertFail(checkReview(review([FIX], { head: pins(candidate, repo.base) }), { drawing: drawing.path }), 'findings', /not tracked/);
+  });
+
+  test('candidate cannot silently change an approved drawing', () => {
+    const batch = makeRepo();
+    try {
+      const plan = batch.drawing();
+      const at = batch.commit('approve');
+      batch.write({ [`${plan.dir}/flows.md`]: plan.files['flows.md'] + '\n## DN-8 New rule\n' });
+      const tip = batch.commit('changed the rule');
+      const report = checkReview(review([FIX], { head: pins(tip, at, batch.base) }), { drawing: plan.path, repo: batch.root });
+      assertFail(report, 'findings', /flows\.md/);
+    } finally {
+      batch.remove();
+    }
+  });
+
+  test('fenced headers and findings weighed at a different candidate do not pass', () => {
+    const head = ['```', ...pins(), '```'];
+    assertFail(checkReview(review([FIX], { head })), 'header', /candidate/);
+    assertFail(checkReview(review([FIX], { head: ['## Example', ...pins()] })), 'header', /candidate/);
+    assertFail(checkReview(review([FIX], { extra: `Citations checked at ${repo.base}.` })), 'header', /weigh\.ts/);
+    assertFail(checkReview(review([FIX], { extra: 'Citations not checked against a commit (no --repo).' })), 'header', /weigh\.ts/);
+  });
+
   test('each commit is required in full', () => {
     const report = checkReview(review([FIX], { head: [`- candidate: ${candidate.slice(0, 10)}`, '- verdict: changes'] }));
     assertFail(report, 'header', /- candidate: <40-hex commit> is required/);
@@ -227,6 +294,31 @@ describe('the review header', () => {
 });
 
 describe('the fix brief', () => {
+  test('a matched review and brief go stale together if the checkout advances', () => {
+    const path = review(undefined, { head: pins(approved) });
+    const brief = file('previous.md', `- candidate: ${approved}\n- round: 1\n${FORBIDDEN}\n${FIX}\n${NOTE}\n${QUESTION}\n`);
+    assertFail(checkFix(brief, { review: path, at: approved, drawing: drawing.path }), 'fixes', /HEAD/);
+  });
+
+  test('requires the candidate from a valid review, even if the finding IDs match', () => {
+    assertFail(checkFix(file('no-head.md', `- round: 1\n${FORBIDDEN}\n${FIX}`)), 'scope', /candidate/);
+    assertFail(checkFix(fix(), { review: review(undefined, { head: pins(approved) }) }), 'scope', /candidate/);
+    assertFail(checkFix(fix(), { review: review(undefined, { verdict: 'clean' }) }), 'fixes', /review.*clean/);
+  });
+
+  test('copying a finding preserves its justification, location, rule and title', () => {
+    const line = FIX.replace('-> fix', '-> fix (src/save.ts:1 — preserve drafts)');
+    for (const changed of [line.replace('DN-1', 'DN-2'), line.replace('blank', 'long'), line.replace('save.ts', 'show.ts'), line.replace('preserve', 'discard')]) {
+      assertFail(checkFix(fix([changed]), { review: review([line, NOTE, QUESTION]) }), 'fixes', /F01.*changed/);
+    }
+    assertFail(checkFix(fix([FIX], { carried: [NOTE.replace('trace', 'rig'), QUESTION] }), { review: review() }), 'fixes', /F02.*changed/);
+  });
+
+  test('the Fixes section carries exactly the reviewed fixes', () => {
+    assertFail(checkFix(fix([FIX, NOTE], { carried: [QUESTION] }), { review: review() }), 'fixes', /F02.*Fixes/);
+    assertFail(checkFix(fix([], { carried: [FIX, NOTE, QUESTION] }), { review: review() }), 'fixes', /F01.*missing from Fixes/);
+  });
+
   test('passes with the review\'s fixes and every other finding carried', () => {
     const report = checkFix(fix(), { review: review(), drawing: drawing.path });
     assertPass(report);

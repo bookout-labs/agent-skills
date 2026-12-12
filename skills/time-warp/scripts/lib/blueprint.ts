@@ -45,11 +45,25 @@ export function jargon(text: string, { stepPrefixes = [], label = false }: { ste
   return found;
 }
 
-/** Text a reader sees in an HTML page: text nodes plus alt and aria-label, without scripts, styles, code or the footer. */
-export function visibleText(html: string): string[] {
-  const body = html
+function pageBody(html: string): string {
+  return html
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<(script|style|footer|code|pre)\b[\s\S]*?<\/\1>/gi, ' ');
+}
+
+/** A deliberately narrow convention for a static example, independent of layout and scripting. */
+export function previewValues(html: string): Map<string, string[]> {
+  const values = new Map<string, string[]>();
+  const span = /<span\s+data-checkpoint=["'](S\d+[a-z]?)["']\s*>([^<]*)<\/span>/g;
+  for (const [, id, value] of pageBody(html).matchAll(span)) {
+    values.set(id, [...(values.get(id) ?? []), decode(value).replace(/\s+/g, ' ').trim()]);
+  }
+  return values;
+}
+
+/** Text a reader sees in an HTML page, plus alt and aria-label. */
+export function visibleText(html: string): string[] {
+  const body = pageBody(html);
   const spoken = [...body.matchAll(/\b(?:alt|aria-label|title)\s*=\s*"([^"]*)"/g)].map((match) => match[1] ?? '');
   const nodes = body.replace(/<[^>]+>/g, '\n').split('\n');
   return [...nodes, ...spoken].map((text) => decode(text).replace(/\s+/g, ' ').trim()).filter(Boolean);

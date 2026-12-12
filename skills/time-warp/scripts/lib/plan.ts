@@ -19,10 +19,17 @@ export interface Plan {
   slices: Slice[];
 }
 
+export interface Lane {
+  lane: string;
+  slices: Slice[];
+  waits_for: { lane: string; title: string }[];
+}
+
 export interface PlanFacts {
   base: string | null;
   slices: Slice[];
   lanes: number;
+  schedule: Lane[];
 }
 
 const PLAN_KEYS = ['base', 'slices'];
@@ -96,8 +103,8 @@ export function readPlan(value: unknown): { plan: Plan; problems: [] } | { plan:
   return base && !problems.length ? { plan: { base, slices }, problems: [] } : { plan: null, problems };
 }
 
-/** One owner per file, order inside a lane, and no two lanes waiting on each other. Returns the lane count. */
-function checkLanes(slices: Slice[], report: Report): number {
+/** The schedule shown to builders uses the same ordering and cross-lane waits as the cycle check. */
+function checkLanes(slices: Slice[], report: Report): Lane[] {
   const laneOf = new Map(slices.map((slice) => [slice.title, slice.lane]));
   const waits = new Map(slices.map((slice) => [slice.title, new Set(slice.depends_on)]));
   const owners = new Map<string, string>();
@@ -115,27 +122,31 @@ function checkLanes(slices: Slice[], report: Report): number {
     }
   }
 
-  const lanes = new Map<string, string[]>();
-  for (const slice of slices) lanes.set(slice.lane, [...(lanes.get(slice.lane) ?? []), slice.title]);
-  for (const [lane, titles] of lanes) {
+  const schedule: Lane[] = [];
+  for (const [lane, ordered] of Map.groupBy(slices, (slice) => slice.lane)) {
+    const titles = ordered.map((slice) => slice.title);
     const earlier = new Set<string>();
-    const upstream = new Set<string>();
+    const upstream = new Map<string, string>();
     for (const title of titles) {
       const parents = [...(waits.get(title) ?? [])];
       const late = parents.filter((parent) => laneOf.get(parent) === lane && !earlier.has(parent));
       if (late.length) report.fail('plan', `Lane ${lane}: ${JSON.stringify(title)} must come after ${quote(late)}. A lane builds its slices in the order listed.`);
-      for (const parent of parents) if (laneOf.get(parent) !== lane) upstream.add(parent);
+      for (const parent of parents) {
+        const producer = laneOf.get(parent);
+        if (producer && producer !== lane) upstream.set(parent, producer);
+      }
       earlier.add(title);
     }
+    schedule.push({ lane, slices: ordered, waits_for: [...upstream].map(([title, producer]) => ({ lane: producer, title })) });
     // A lane starts from the finished commit of everything it waits for in other lanes, then runs in order.
     titles.forEach((title, position) => {
-      const before = position === 0 ? upstream : [titles[position - 1] ?? title];
+      const before = position === 0 ? upstream.keys() : [titles[position - 1] ?? title];
       for (const parent of before) waits.get(title)?.add(parent);
     });
   }
   const cycle = findCycle(new Map([...waits].map(([title, parents]) => [title, [...parents].sort()])));
   if (cycle) report.fail('plan', `Lanes wait on each other: ${cycle.map((title) => JSON.stringify(title)).join(' -> ')}. A lane starts from the finished commit of every slice it waits for in another lane, so move a slice or split a lane.`);
-  return lanes.size;
+  return schedule;
 }
 
 /** Where the default branch stands against the pinned base. A moved file means the keep-or-drop table is stale for it. */
@@ -161,7 +172,7 @@ function checkBase(root: string, base: string, files: Set<string>, report: Repor
 
 /** Checks plan.json against the step IDs flows.md defines. */
 export function checkPlan(drawing: Drawing, report: Report, steps: Set<string>): PlanFacts {
-  const facts: PlanFacts = { base: null, slices: [], lanes: 0 };
+  const facts: PlanFacts = { base: null, slices: [], lanes: 0, schedule: [] };
   const text = drawing.text('plan.json');
   if (text === null) {
     report.fail('plan', 'plan.json is missing: list each slice with its lane, steps, files and what it waits for');
@@ -207,7 +218,8 @@ export function checkPlan(drawing: Drawing, report: Report, steps: Set<string>):
   if (cycle) report.fail('plan', `Slices wait on each other: ${cycle.map((title) => JSON.stringify(title)).join(' -> ')}`);
   if (report.fails.length > before) return facts;
 
-  facts.lanes = checkLanes(slices, report);
+  facts.schedule = checkLanes(slices, report);
+  facts.lanes = facts.schedule.length;
   if (drawing.root) checkBase(drawing.root, plan.base, new Set(slices.flatMap((slice) => slice.files)), report);
   if (report.fails.length === before) {
     report.ok('plan', `${plural(slices.length, 'slice')} in ${plural(facts.lanes, 'lane')}: one lane per file, dependencies in order, every step drawn`);

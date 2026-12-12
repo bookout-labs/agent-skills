@@ -132,6 +132,7 @@ describe('each brief template passes its own checker once filled', () => {
     const receipt = `${checkGate1(drawing.path, { at: approved }).facts.receipt} board=4728`;
     const file = join(repo.root, 'slice.md');
     writeFileSync(file, fill(template('slice-spec.md'), {
+      'the exact title in plan.json': 'Save a note',
       'drawing folder, relative to the checkout': drawing.dir,
       '40-hex commit the owner approved': approved,
       'yes, with the reference': 'yes, same message',
@@ -163,12 +164,16 @@ describe('each brief template passes its own checker once filled', () => {
     const drawing = repo.drawing();
     const file = join(repo.root, 'trace.md');
     writeFileSync(file, fill(template('expected-trace.md'), {
-      '40-hex approved commit': repo.base,
+      '40-hex approved commit': repo.commit('drawing for scenario'),
       'step IDs, with flows.md:line': 'DN-1, flows.md:3',
       'the next row ID, or end': 'end',
       'the checker writes "agree" or "corrected: <what changed and the step that decides it>"': 'agree',
     }));
-    assertPass(checkTrace(file, { drawing: drawing.path, run: file, unaided: true }));
+    const log = join(repo.root, 'scenario.md');
+    assertPass(checkTrace(file, { drawing: drawing.path, startLog: log }));
+    assertFail(checkTrace(file, { drawing: drawing.path, run: log, unaided: true }), 'run', /S01/);
+    writeFileSync(log, readFileSync(log, 'utf8').replace(/^\| S01 .*$/m, '| S01 | one note on screen 1 | none | pass | none |'));
+    assertPass(checkTrace(file, { drawing: drawing.path, run: log, unaided: true }));
   });
 
   test('expected-trace.md fails while unfilled', () => {
@@ -195,6 +200,7 @@ describe('each brief template passes its own checker once filled', () => {
     writeFileSync(review, reportShape());
     const file = join(repo.root, 'fix.md');
     writeFileSync(file, fill(template('fix-brief.md'), {
+      '40-hex integration head the fixes start from': repo.base,
       'F01 · code · path / likelihood / cost -> fix · drawn: step': fix.slice(2),
       'F02 · trace · path / likelihood / cost -> note': notes.join('\n').slice(2),
     }));

@@ -4,7 +4,7 @@
 - scenario: {{fill: the synthetic issue, in one line}}
 - fixture: {{fill: fixture version and starting state}}
 
-Derive every row from the approved drawing alone. Write the final result first and work backward, then list the rows in run order. Keep shared setup under Fixture, once. Expect an exact value only where the drawing gives one. Otherwise state the type or the predicate. `tw check-trace` must pass before the run.
+Use the approved drawing alone. Keep checkpoint IDs from verification.md as the corresponding row IDs, even when two checks cite the same step. Where a checkpoint specifies Preview text, include that exact phrase in Result or Effects. Write the final result first and work backward, then list the rows in run order. Keep shared setup under Fixture, once. Expect an exact value only where the drawing gives one. Otherwise state the type or the predicate. `tw check-trace` must pass before the run.
 
 ## Final result
 
@@ -25,10 +25,15 @@ Derive every row from the approved drawing alone. Write the final result first a
 - **Stand-in** {{fill: the result, saved state and effects to put in place if this row fails. Use **Gap** instead when the drawing allows none, and name the rows it prevents.}}
 - **Check** {{fill: the checker writes "agree" or "corrected: <what changed and the step that decides it>"}}
 
-## Run log
+## Runner instructions
 
-The runner copies this table to its own log. Status is `pass`, `fail-first` (the inputs matched the trace), `fail-after-stand-in` (name the changed input) or `not-exercised`. `tw check-trace <trace> --run <log>` checks it, and `--unaided` checks the rerun.
+Freeze this file before the first observation. In the clean candidate checkout, use `tw check-trace <trace> --drawing <drawing> --at <approved> --start-log <new-log>` for a separate log. Never copy the results from a previous run. Complete the generated rows in order, keeping the header intact.
 
-| Row | Actual and evidence | Input differences | Status | Stand-in applied and what was left over |
-| --- | --- | --- | --- | --- |
-| S01 | {{fill: result, field or halt, with evidence}} | none | pass | none |
+| Status | Actual and evidence | Input differences | Stand-in applied |
+| --- | --- | --- | --- |
+| pass | Observed result and evidence location | none, or describe changed input in a diagnostic run | none |
+| fail-first | First discrepancy with matching inputs | none | What was substituted and any remaining difference, or gap |
+| fail-after-stand-in | Failure after a substitution | Which earlier row changed which input | Substitution and any remaining difference, or gap |
+| not-exercised | Why the row was unreachable | Missing prerequisite, or none | none |
+
+On a gap, leave dependent rows unexercised. Continue independent rows. Check `--run <log>` instead of `--start-log`. Only the final rerun adds `--unaided` and requires pass, original inputs and no stand-ins on every row.

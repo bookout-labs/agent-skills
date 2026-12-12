@@ -1,6 +1,6 @@
 ---
 name: progress-board
-description: "Launch, populate, verify, or maintain a local Progress Board for any project. Use for /progress-board, at /time-warp startup, and at every coordinator handoff or takeover."
+description: "Launch, populate, verify, or maintain a local Progress Board for any project. Use for /progress-board, when starting a /time-warp software build, and at coordinator handoffs or takeovers where a board is in use."
 ---
 
 # Progress Board

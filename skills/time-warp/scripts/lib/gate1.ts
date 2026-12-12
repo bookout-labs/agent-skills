@@ -2,9 +2,8 @@
 // collide, and fit for the owner to approve? One report, one receipt line.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { checkBlueprint } from './blueprint.ts';
+import { checkBoard } from './board.ts';
+import { checkBlueprint, previewValues } from './blueprint.ts';
 import { git, openDrawing, resolveCommit, uncommitted } from './git.ts';
 import type { Drawing } from './git.ts';
 import { hasContent, section, tableRows, unfilled, withoutFences } from './markdown.ts';
@@ -43,13 +42,51 @@ export interface Gate1Options {
 }
 
 /** Step IDs a drawing defines: `XX-1` at the start of a heading, a table row or a list entry in flows.md. */
-export function stepIds(flows: string | null): { ids: Set<string>; prefixes: string[] } {
+export function stepIds(flows: string | null): { ids: Set<string>; prefixes: string[]; duplicates: string[] } {
   const ids = new Set<string>();
+  const definitions = new Set<string>();
+  const duplicates = new Set<string>();
   for (const line of withoutFences(flows ?? '').split('\n')) {
     const id = line.match(/^\s*(?:#{1,6}\s+|\|\s*|[-*]\s+|\d+[.)]\s+)(?:\*\*|`)?([A-Z]{2,5}-\d+[a-z]?)\b/)?.[1];
-    if (id) ids.add(id);
+    if (!id) continue;
+    // A summary table can index the detailed headings. Two definitions in either form are ambiguous.
+    const form = line.trimStart()[0];
+    const key = `${form === '#' || form === '|' ? form : 'list'}:${id}`;
+    if (definitions.has(key)) duplicates.add(id);
+    definitions.add(key);
+    ids.add(id);
   }
-  return { ids, prefixes: [...new Set([...ids].map((id) => id.split('-')[0] ?? ''))] };
+  return { ids, duplicates: [...duplicates], prefixes: [...new Set([...ids].map((id) => id.split('-')[0] ?? ''))] };
+}
+
+// Numbered checkpoints bind a specific case to its trace row. Older descriptions still require step coverage.
+export function scenarioCheckpoints(drawing: Drawing, steps: Set<string>, report: Report) {
+  const checkpoints: { name: string; steps: string[]; row?: string; preview?: string }[] = [];
+  const examples = previewValues(drawing.text('index.html') ?? '');
+  const seen = new Set<string>();
+  for (const { header, cells } of tableRows(drawing.text('verification.md') ?? '')) {
+    const label = header.findIndex((name) => /^checkpoint$/i.test(name));
+    const at = header.findIndex((name) => /^steps?$/i.test(name));
+    if (label < 0 || at < 0) continue;
+    const name = (cells[label] ?? '').replace(/[`*]/g, '').trim();
+    const row = /^S\d+[a-z]?$/.test(name) ? name : undefined;
+    const ids = cells[at]?.match(/\b[A-Z]{2,5}-\d+[a-z]?\b/g) ?? [];
+    const unknown = ids.filter((id) => !steps.has(id));
+    if (!name || !ids.length) report.fail('checkpoints', `verification.md: checkpoint “${name}” needs a name and a drawn step ID`);
+    if (unknown.length) report.fail('checkpoints', `${name}: flows.md does not define ${listed(unknown)}`);
+    if (row && seen.has(row)) report.fail('checkpoints', `verification.md repeats checkpoint ${row}`);
+    seen.add(name);
+    const preview = cells[header.findIndex((key) => /^preview text$/i.test(key))]?.replace(/\s+/g, ' ').trim();
+    if (preview) {
+      const values = examples.get(name) ?? [];
+      if (!row || values.length !== 1 || values[0] !== preview) {
+        report.fail('checkpoints', `${name}: expected “${preview}” in one <span data-checkpoint="${name}"> in index.html, found ${values.length ? values.join(', ') : 'none'}`);
+      }
+    }
+    checkpoints.push({ name, steps: ids, row, preview });
+  }
+  if (!checkpoints.length) report.note('checkpoints', 'no Checkpoint and Step table in verification.md. Scenario coverage needs manual review');
+  return checkpoints;
 }
 
 function checkFiles(drawing: Drawing, report: Report): void {
@@ -94,13 +131,18 @@ export function checkProbes(drawing: Drawing, report: Report, { base, repos }: {
 
   const context: ProbeContext = { base, cache: newCache(), rootFor: (label) => repos.get(label) ?? repos.get('*') ?? null };
   const { results, problems } = evaluate(parsed, context);
+  const conflicting = parsed.rows.filter(({ repo }) => {
+    const pin = parsed.pins.get(repo) ?? parsed.pins.get('*');
+    return drawing.at && base && pin && context.rootFor(repo) === drawing.root && pin !== base;
+  });
+  if (conflicting.length) report.fail('base', `current-state.md pins ${listed(conflicting.map((row) => row.id), 3)} in this checkout to a different commit than plan.json. Reconcile the inventory with the plan base.`);
   const reasons = new Map<string, string[]>();
   for (const problem of problems) reasons.set(problem.reason, [...(reasons.get(problem.reason) ?? []), problem.id]);
   for (const [reason, ids] of reasons) report.fail('probes', `${listed(ids, 3)}: ${reason}`);
   const wrong = results.filter((result) => !result.matches);
   for (const result of wrong) report.fail('probes', `${result.id} ${result.actual} (expected ${result.expect}) ${result.path}`);
   // A control changes one thing in a projection that passes. On one that already fails it would prove nothing.
-  const sound = !wrong.length && !problems.length && !parsed.problems.length && !lock;
+  const sound = !conflicting.length && !wrong.length && !problems.length && !parsed.problems.length && !lock;
   if (sound) {
     const commits = [...new Set(results.map((result) => result.commit.slice(0, 12)))];
     report.ok('probes', `${results.length}/${parsed.rows.length} probes match ${commits.join(', ')}`);
@@ -116,69 +158,6 @@ export function checkProbes(drawing: Drawing, report: Report, { base, repos }: {
   return { probes: parsed.rows.length, controls: controls.length - missed.length, pinned: results[0]?.commit ?? null };
 }
 
-function checkBoard(drawing: Drawing, boardDir: string, report: Report): number | null {
-  const dir = resolve(boardDir);
-  const configPath = join(dir, 'config.json');
-  const statePath = join(dir, 'state.json');
-  if (!existsSync(configPath)) {
-    report.fail('board', `no config.json in Progress Board ${dir}`);
-    return null;
-  }
-  let config: { port?: unknown; blueprints?: { slug?: string; dir?: string }[] };
-  try {
-    config = JSON.parse(readFileSync(configPath, 'utf8'));
-  } catch {
-    report.fail('board', `config.json in ${dir} is not valid JSON`);
-    return null;
-  }
-  const port = typeof config.port === 'number' && Number.isInteger(config.port) && config.port > 0 ? config.port : null;
-  if (!port) report.fail('board', `config.json in ${dir} has no valid port`);
-
-  const expectedIndex = drawing.bytes('index.html');
-  const mounts = Array.isArray(config.blueprints) ? config.blueprints : [];
-  const matchedMount = mounts.find((mount) => {
-    if (!mount?.dir || !expectedIndex) return false;
-    const mountedIndex = join(dir, mount.dir, 'index.html');
-    return existsSync(mountedIndex) && readFileSync(mountedIndex).equals(expectedIndex);
-  });
-  if (!matchedMount) {
-    report.fail('board', `no blueprint in ${dir}/config.json matches this drawing's index.html; mount the drawing in the Progress Board`);
-  }
-
-  if (!existsSync(statePath)) {
-    report.fail('board', `no state.json in Progress Board ${dir}`);
-  } else {
-    try {
-      const state = JSON.parse(readFileSync(statePath, 'utf8')) as { needs_owner?: unknown[] };
-      if (!Array.isArray(state.needs_owner) || state.needs_owner.length === 0) {
-        report.fail('board', `Progress Board ${dir} has no needs_owner decision card for the Gate 1 stop`);
-      }
-    } catch {
-      report.fail('board', `state.json in ${dir} is not valid JSON`);
-    }
-  }
-
-  const viewedPath = join(dir, '.last-viewed.json');
-  let viewedOk = false;
-  if (existsSync(viewedPath)) {
-    try {
-      const viewed = JSON.parse(readFileSync(viewedPath, 'utf8')) as { opened_at?: unknown };
-      viewedOk = typeof viewed.opened_at === 'string' && !Number.isNaN(Date.parse(viewed.opened_at));
-    } catch {
-      viewedOk = false;
-    }
-  }
-  if (!viewedOk) {
-    const targetPort = port ?? 4718;
-    report.fail('board', `Progress Board at http://127.0.0.1:${targetPort}/ has not been opened in preview yet — call preview_open(target: { kind: "environment-port", port: ${targetPort} }, open: true) first`);
-  }
-
-  if (port && matchedMount && viewedOk && !report.fails.some((entry) => entry.area === 'board')) {
-    report.ok('board', `Progress Board on port ${port} mounts "${matchedMount.slug ?? matchedMount.dir}", holds a Gate 1 decision card, and was opened in preview`);
-  }
-  return port;
-}
-
 export function checkGate1(dir: string, { at, base: baseOption, repos: repoOptions = new Map(), markersFile, board }: Gate1Options = {}): Report<Gate1Facts> {
   const drawing = openDrawing(dir, at);
   const { root } = drawing;
@@ -190,13 +169,18 @@ export function checkGate1(dir: string, { at, base: baseOption, repos: repoOptio
   checkFiles(drawing, report);
   const steps = stepIds(drawing.text('flows.md'));
   if (drawing.has('flows.md') && !steps.ids.size) report.fail('flows', 'flows.md defines no stable step IDs (start a heading, table row or list entry with an ID such as TR-1)');
+  else if (steps.duplicates.length) report.fail('flows', `step IDs repeat in flows.md: ${listed(steps.duplicates)}`);
   else if (steps.ids.size) report.ok('flows', `${plural(steps.ids.size, 'step')} with stable IDs (${steps.prefixes.join(', ')})`);
 
   // A file with open slots is not checked further: its other failures would only repeat that it is unfinished.
   const slotted = (name: string) => unfilled(drawing.text(name) ?? '').length > 0;
+  if (!slotted('verification.md') && steps.ids.size) scenarioCheckpoints(drawing, steps.ids, report);
   const plan = slotted('plan.json') ? null : checkPlan(drawing, report, steps.ids);
-  const base = baseOption ? (root && resolveCommit(root, baseOption)) ?? baseOption : plan?.base ?? null;
-
+  const requested = baseOption ? (root && resolveCommit(root, baseOption)) ?? baseOption : null;
+  if (drawing.at && plan?.base && requested && requested !== plan.base) {
+    report.fail('base', '--base differs from plan.json at the drawing commit. Omit --base or update the plan and its inventory together.');
+  }
+  const base = drawing.at && plan?.base ? plan.base : requested ?? plan?.base ?? null;
   const repos = new Map(repoOptions);
   if (!repos.has('*') && root) repos.set('*', root);
   const probes = slotted('current-state.md') ? null : checkProbes(drawing, report, { base, repos });
