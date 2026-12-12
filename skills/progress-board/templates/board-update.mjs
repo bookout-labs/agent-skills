@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
   batchKeyOf, batchState, blueprintSlug, boardAttention, boardReadout, formatAge, formatStamp, gateName, gateStatus,
-  hasBlueprintThemeBridge, isEtaValue, overallProgress, overlayLiveSync, phaseActivity, phaseForGate, phaseTasks,
-  progressGaps, reviewCounts, storyForBatch,
+  hasBlueprintThemeBridge, isEtaValue, mergeGateName, overallProgress, overlayLiveSync, phaseActivity, phaseForGate, phaseTasks,
+  progressGaps, reviewCounts, sliceState, storyForBatch,
 } from './board-model.mjs';
 
 const traceStatuses = ['pass', 'note', 'fail', 'blocked', 'pending', 'settled'];
@@ -339,10 +339,36 @@ function validateStrict({ state, config, guide, directory, nodes, values }) {
   }
 }
 
+const headlineLimit = 220;
 function dataNotes(state, config, guide) {
   const notes = [];
+  if (!state.brief?.generated && state.brief?.headline?.length > headlineLimit) {
+    notes.push(`Brief headline is ${state.brief.headline.length} characters. Keep it to ${headlineLimit} or fewer.`);
+  }
+  const ids = new Set();
+  const checkProgress = (row, label) => {
+    if (row.status != null && row.progress != null && (row.status === 'done') !== (row.progress === 100)) {
+      notes.push(`${label} reads ${row.progress}% with status "${row.status}"`);
+    }
+  };
   for (const batch of state.batches) {
     const key = batchKeyOf(batch);
+    ids.add(key);
+    if (batch.issue != null) ids.add(String(batch.issue));
+    checkProgress(batch, `Batch "${key}"`);
+    for (const section of batch.sections ?? []) for (const task of section.tasks) {
+      checkProgress(task, `Batch "${key}" task "${task.label}"`);
+      if (batch.progress === 100 && task.status !== 'done') notes.push(`Batch "${key}" is at 100% with task "${task.label}" still open`);
+    }
+    for (const slice of batch.slices ?? []) {
+      checkProgress(slice, `Batch "${key}" slice "${slice.id}"`);
+      if (slice.status === 'done' && sliceState(slice) !== 'done') {
+        notes.push(`Batch "${key}" slice "${slice.id}" is marked done with open tasks or skills`);
+      }
+      for (const skill of slice.skills ?? []) {
+        if (skill.status === 'done' && !isText(skill.evidence)) notes.push(`Batch "${key}" slice "${slice.id}" skill "${skill.name}" needs evidence`);
+      }
+    }
     const counted = reviewCounts(batch, storyForBatch(batch, guide), state.quality)?.total;
     const written = (guide.findings ?? []).filter(finding => {
       const id = issueKey(finding.batch);
@@ -350,6 +376,13 @@ function dataNotes(state, config, guide) {
     }).length;
     if (counted !== undefined && counted !== written) notes.push(`Batch "${key}" has ${counted} counted review catches and ${written} written findings`);
   }
+  if (state.brief && !state.brief.generated) for (const list of ['live', 'in_flight', 'on_you']) {
+    for (const row of state.brief[list]) {
+      if (row.batch != null && !ids.has(String(row.batch)) && !ids.has(issueKey(row.batch))) notes.push(`Brief "${row.title}" points to unknown batch "${row.batch}"`);
+    }
+  }
+  const decisions = state.needs_owner ?? [];
+  if (new Set(decisions.map(ask => ask.id)).size !== decisions.length) notes.push('Each owner decision needs a unique id for its reply');
   const timeWarp = config.mode === 'time-warp' || Boolean(guide.batches?.length || guide.demo) ||
     state.batches.some(batch => Object.keys(batch.gates).some(gate => /^gate\s*[12]$/i.test(gate)));
   if (timeWarp && (!guide.batches?.length || !guide.demo)) notes.push('Time-Warp boards need guide.batches and a guide.demo walkthrough');
@@ -503,7 +536,7 @@ function setTask(state, values) {
   else if (task.status === 'done') task.progress = 100;
   if (values.note !== undefined) task.note = values.note;
   if (values.owner !== undefined) task.owner = required(values, 'owner');
-  if (values.now !== undefined) task.explain = { ...task.explain, now: values.now };
+  if (values.now !== undefined) task.explain = { ...task.explain, now: required(values, 'now') };
 }
 
 function setQuality(state, guide, values) {
@@ -543,12 +576,20 @@ function setSlice(state, values) {
   if (values.output !== undefined) slice.output = { ...slice.output, summary: required(values, 'output') };
   if (values.skill === undefined) {
     if (values.status !== undefined) slice.status = checkStatus(values.status, `Slice "${id}"`);
+    if (values.status === 'done' && sliceState(slice) !== 'done') {
+      throw Error(`Slice "${id}" still has open tasks or skills. Record the outcome before marking it done.`);
+    }
+    if (values.status === 'done' && values.progress === undefined) slice.progress = 100;
     return;
   }
   const name = required(values, 'skill');
   const skills = slice.skills ??= [];
   const skill = skills.find(entry => entry.name === name) ?? skills[skills.push({ name }) - 1];
-  skill.status = checkStatus(values.status ?? 'done', `Slice "${id}" skill "${name}"`);
+  const status = checkStatus(values.status ?? 'done', `Slice "${id}" skill "${name}"`);
+  if (status === 'done' && !isText(values.evidence) && !(skill.status === 'done' && isText(skill.evidence))) {
+    throw Error(`Slice "${id}" skill "${name}" needs --evidence before marking it done`);
+  }
+  skill.status = status;
   if (values.evidence !== undefined) skill.evidence = required(values, 'evidence');
 }
 
@@ -576,15 +617,21 @@ function briefRows(entries = [], flag) {
 // Without --merge the command writes the whole readout. With it, only what is passed changes: a list flag adds rows (a row with the
 // same title is replaced where it stands), --drop removes rows by title from every list, and passing nothing else re-stamps a readout
 // that is still true.
-function setBrief(state, values) {
+function setBrief(state, guide, values) {
   const lists = { live: briefRows(values.live, 'live'), in_flight: briefRows(values.flight, 'flight'), on_you: briefRows(values['on-you'], 'on-you') };
   if (!values.merge) {
     if (values.drop?.length) throw Error('--drop needs --merge');
     state.brief = { updated_at: new Date().toISOString(), headline: required(values, 'headline'), ...lists };
     return;
   }
-  const current = state.brief;
+  let current = state.brief;
   if (!current || typeof current !== 'object') throw Error('--merge needs an existing readout; write one with set-brief --headline first');
+  if (current.generated) {
+    // Never re-stamp a starter headline or promote a finished workstream to a verified release.
+    if (!isText(values.headline)) throw Error('The first written readout needs --headline');
+    const { flight } = boardReadout(state, guide);
+    current = { live: [], in_flight: flight.map(({ title, note, batch }) => ({ title, note, batch })), on_you: [] };
+  }
   const drops = (values.drop ?? []).map(text => {
     if (!isText(text)) throw Error('--drop needs part of a row title');
     return text.trim().toLowerCase();
@@ -641,7 +688,7 @@ function lint(state) {
   }
   for (const [id, explain] of Object.entries(state.dag_explain ?? {})) copy(`Map box "${id}"`, explain, false);
   const brief = state.brief;
-  if (brief) {
+  if (brief && !brief.generated) {
     const rows = [...(brief.live ?? []), ...(brief.in_flight ?? []), ...(brief.on_you ?? [])];
     if (commitHash.test([brief.headline, ...rows.flatMap(row => [row.title, row.note])].join(' '))) warnings.push('Brief: has a commit hash');
     const written = Date.parse(brief.updated_at);
@@ -654,11 +701,13 @@ function lint(state) {
 const loopback = /^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}$/;
 // The live reading comes from the running board (so its cache and sources are reused), or from a saved file for tests.
 async function readLive(values, config) {
+  if (config.snapshotAt) return { enabled: false };
   if (values.live !== undefined) return readJson(resolve(required(values, 'live'))).data;
+  if (config.liveSync?.enabled === false || (!values.url && !config.liveSync)) return { enabled: false };
   const origin = values.url ?? `http://127.0.0.1:${config.port ?? 4718}`;
   if (!loopback.test(origin)) throw Error('--url must be http://127.0.0.1:<port> or http://localhost:<port>');
   try {
-    const response = await fetch(origin + '/api/live-sync', { signal: AbortSignal.timeout(20_000) });
+    const response = await fetch(origin + '/api/live-sync', { redirect: 'error', signal: AbortSignal.timeout(20_000) });
     if (!response.ok) throw Error(`HTTP ${response.status}`);
     return await response.json();
   } catch (error) {
@@ -667,15 +716,28 @@ async function readLive(values, config) {
 }
 
 const liveOnly = ['livePull', 'liveGateNotes', 'liveDeployment', 'liveModel'];
+const liveNames = { pulls: 'GitHub', threads: 'T3 workers', release: 'production release', leases: 'file leases' };
+function liveWarning(live, config) {
+  if (config.snapshotAt) return '';
+  if (!live?.enabled) return config.liveSync && config.liveSync.enabled !== false ? 'Live sync is unavailable. Only saved work can be checked.' : '';
+  const missing = Object.keys(liveNames).filter(key => {
+    const source = live[key];
+    return source && (!source.ok || source.stale || source.pending || source.partial || source.discoveryOk === false);
+  });
+  return missing.length ? `Stale, partial or unavailable sources: ${missing.map(key => liveNames[key]).join(', ')}. Only fresh records can be saved.` : '';
+}
+
 // Saves what GitHub and T3 already know: merged or opened pull requests move their gates, and tracked jobs take their live status.
 function applyLive(state, live, guide) {
   const changes = [];
   if (!live?.enabled) return changes;
-  const board = overlayLiveSync(structuredClone(state), live, guide);
+  // The UI can display last-known data with a warning. It must never overwrite newer local work.
+  const fresh = source => source?.stale || source?.pending ? undefined : source;
+  const board = overlayLiveSync(state, { ...live, pulls: fresh(live.pulls), threads: fresh(live.threads) }, guide);
   (state.batches ?? []).forEach((batch, index) => {
     const next = board.batches[index];
     const key = batchKeyOf(batch);
-    const merge = gateName(batch, 'Merged');
+    const merge = mergeGateName(batch);
     const mergedNow = merge !== undefined && batch.gates[merge] !== 'done' && next.gates?.[merge] === 'done';
     for (const [gate, status] of Object.entries(next.gates ?? {})) {
       if (batch.gates?.[gate] === status) continue;
@@ -691,8 +753,11 @@ function applyLive(state, live, guide) {
   });
   (state.fleet ?? []).forEach((worker, index) => {
     const next = board.fleet[index];
-    if (!next || next.status === worker.status) return;
-    changes.push(`Fleet "${worker.lane}": ${worker.status} → ${next.status}`);
+    if (!next || next === worker) return;
+    if (next.status !== worker.status) changes.push(`Fleet "${worker.lane}": ${worker.status} → ${next.status}`);
+    else if ((next.lastUpdate && next.lastUpdate !== worker.lastUpdate) || (next.updatedAt && next.updatedAt !== worker.updatedAt)) {
+      changes.push(`Fleet "${worker.lane}": updated job details`);
+    } else return;
     Object.assign(worker, { status: next.status, ...(next.lastUpdate ? { lastUpdate: next.lastUpdate } : {}),
       ...(next.updatedAt ? { updatedAt: next.updatedAt } : {}) });
     if (worker.explain && next.lastUpdate) worker.explain = { ...worker.explain, now: next.lastUpdate };
@@ -701,20 +766,42 @@ function applyLive(state, live, guide) {
   return changes;
 }
 
-const headlineLimit = 220;
+function sliceAdvice(batch) {
+  const slices = batch.slices ?? [];
+  const incomplete = slices.filter(slice => slice.status === 'done' && sliceState(slice) !== 'done');
+  const exceptions = slices.filter(slice => sliceState(slice) === 'done' &&
+    [...(slice.tasks ?? []), ...(slice.skills ?? [])].some(row => row.status !== 'done'));
+  const unverified = slices.filter(slice => slice.skills?.some(skill => skill.status === 'done' && !isText(skill.evidence)));
+  if (!incomplete.length && !unverified.length && !exceptions.length) return;
+  const ids = rows => rows.map(row => row.id).join(', ');
+  return {
+    title: `Check slice records for ${batch.name}`,
+    detail: [
+      incomplete.length && `Marked done with open tasks or skills: ${ids(incomplete)}.`,
+      unverified.length && `Skills marked done without evidence: ${ids(unverified)}.`,
+      exceptions.length && `Documented deferrals or gaps in verification remain pending: ${ids(exceptions)}.`,
+      (incomplete.length || unverified.length) && 'Record the outcome or identify deferred work before handoff.',
+    ].filter(Boolean).join(' '),
+  };
+}
+
 // One screen of truth for the coordinator: what the owner sees, what has drifted from the work, and the command that fixes each.
 function boardStatus(state, config, guide, live, file) {
   const board = live?.enabled ? overlayLiveSync(state, live, guide) : state;
   const progress = overallProgress(board, guide);
   const gaps = progressGaps(board, guide);
   const readout = boardReadout(board, guide);
-  const attention = boardAttention(board, guide);
+  const attention = boardAttention(board, guide, { now: config.snapshotAt });
   const unsaved = live?.enabled ? applyLive(structuredClone(state), live, guide) : [];
   const advice = [];
-  if (!state.brief) advice.push({ title: 'No written readout', detail: 'The board is deriving one from batch status.', fix: 'set-brief --headline … --live … --flight …' });
-  if ((state.brief?.headline?.length ?? 0) > headlineLimit) advice.push({ title: 'The headline is long',
+  const warning = liveWarning(live, config);
+  if (warning) advice.push({ title: 'Live sync incomplete', detail: warning });
+  if (!readout.written) advice.push({ title: 'No written readout', detail: 'The board is deriving one from batch status.', fix: 'set-brief --headline … --live … --flight …' });
+  if (readout.written && (state.brief?.headline?.length ?? 0) > headlineLimit) advice.push({ title: 'The headline is long',
     detail: `${state.brief.headline.length} characters; one or two sentences read in five seconds (aim under ${headlineLimit}).`, fix: 'set-brief --merge --headline …' });
-  for (const batch of state.batches ?? []) {
+  for (const batch of board.batches ?? []) {
+    const evidence = sliceAdvice(batch);
+    if (evidence) advice.push(evidence);
     const gates = Object.values(batch.gates ?? {});
     const done = gates.filter(status => status === 'done').length;
     if (gates.length && batch.progress >= 90 && batchState(batch, guide, state.quality) !== 'done' && done * 2 < gates.length) {
@@ -724,7 +811,7 @@ function boardStatus(state, config, guide, live, file) {
   }
   if (unsaved.length) advice.push({ title: 'GitHub and T3 are ahead of the saved board', detail: unsaved.join('; '), fix: 'sync' });
   const boardDir = dirname(file);
-  if (config.mode === 'time-warp' && existsSync(join(boardDir, 'server.mjs')) && !existsSync(join(boardDir, '.last-viewed.json'))) {
+  if (!config.snapshotAt && config.mode === 'time-warp' && existsSync(join(boardDir, 'server.mjs')) && !existsSync(join(boardDir, '.last-viewed.json'))) {
     const port = config.port ?? 4718;
     advice.push({
       title: 'Board not opened in preview drawer yet',
@@ -733,10 +820,10 @@ function boardStatus(state, config, guide, live, file) {
   }
   const saved = statSync(file).mtimeMs;
   return {
-    project: config.projectName ?? 'Progress Board', percent: progress.percent, done: progress.done, total: progress.total,
+    snapshotAt: config.snapshotAt, project: config.projectName ?? 'Progress Board', percent: progress.percent, done: progress.done, total: progress.total,
     stillOpen: gaps.summary || null, headline: readout.headline, writtenAt: readout.writtenAt, savedAt: new Date(saved).toISOString(),
-    liveSync: live?.enabled ? 'read' : live ? 'off' : 'not read',
-    counts: { live: readout.live.length, inFlight: readout.flight.length, waitingOnYou: readout.onYou.length + (state.needs_owner ?? []).length },
+    liveWritten: readout.liveWritten, liveSync: live?.enabled ? 'read' : live ? 'off' : 'not read',
+    counts: { live: readout.liveWritten ? readout.live.length : 0, inFlight: readout.flight.length, waitingOnYou: readout.onYou.length + (state.needs_owner ?? []).length },
     attention, advice, clean: !attention.length && !advice.length,
   };
 }
@@ -748,9 +835,10 @@ function printStatus(report) {
   };
   console.log(`${report.project}: ${report.percent}% built · ${report.done} of ${report.total} workstreams finished`);
   if (report.stillOpen) console.log(`Still open: ${report.stillOpen}`);
-  console.log(`Readout: ${report.counts.live} live · ${report.counts.inFlight} in flight · ${report.counts.waitingOnYou} waiting on the owner` +
+  console.log(`Readout: ${report.liveWritten ? `${report.counts.live} live` : `${report.done} finished`} · ${report.counts.inFlight} in flight · ${report.counts.waitingOnYou} waiting on the owner` +
     (report.writtenAt ? ` · written ${formatStamp(report.writtenAt)} (${formatAge(report.writtenAt)})` : ' · derived from batch status'));
-  console.log(`Board data saved ${formatAge(report.savedAt)} · live sources ${report.liveSync}`);
+  if (report.snapshotAt) console.log(`Snapshot from ${report.snapshotAt} · live sources off`);
+  else console.log(`Board data saved ${formatAge(report.savedAt)} · live sources ${report.liveSync}`);
   const groups = [['blocked', 'Blocked', '✗'], ['late', 'Running late', '!'], ['readout', 'Readout out of step with the work', '!'], ['estimate', 'Missing estimates', '·']];
   for (const [level, title, mark] of groups) {
     const items = report.attention.filter(item => item.level === level);
@@ -780,7 +868,7 @@ function mutate(state, guide, command, values) {
       state.needs_owner = (state.needs_owner ?? []).filter(ask => ask.id !== id);
       return;
     }
-    case 'set-brief': return setBrief(state, values);
+    case 'set-brief': return setBrief(state, guide, values);
     case 'clear-brief':
       delete state.brief;
       return;
@@ -826,13 +914,18 @@ async function run({ command, values }) {
       const nodes = checkContract(contract);
       if (values.strict) validateStrict({ state, config, guide, directory, nodes, values });
     }
-    let changes;
-    if (command === 'sync') changes = applyLive(state, await readLive(values, config), guide);
+    let changes, live;
+    if (command === 'sync') {
+      live = await readLive(values, config);
+      changes = applyLive(state, live, guide);
+    }
     else mutate(state, guide, command, values);
     if (!values.force) validate(state, config, guide);
     if (command === 'sync') {
+      const warning = liveWarning(live, config);
+      if (warning) console.warn(warning);
       for (const change of changes) console.log(`  ${change}`);
-      if (!changes.length) return console.log('Nothing to sync: the saved board already matches GitHub and T3.');
+      if (!changes.length) return console.log(live?.enabled ? 'No changes from fresh live records.' : 'No live sources enabled. Nothing was saved.');
       if (values['dry-run']) return console.log(`${changes.length} change${changes.length === 1 ? '' : 's'} not written (--dry-run).`);
     }
     if (command !== 'validate') writeState(file, state, raw);

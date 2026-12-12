@@ -4,10 +4,10 @@
     "Sol": {"version": "6.2", "effort": "High"},
     "Terra": {"version": "6.1", "effort": "High"}
   },
-  "snapshot_note": "Example release snapshot · refreshes every 4s",
+  "snapshot_note": "Workspace export pilot · sample report",
   "brief": {
     "updated_at": "2026-04-15T14:35:00Z",
-    "headline": "Nothing is live for customers yet. Workspace exports are ready and need your go-ahead for the pilot; scheduled delivery is blocked until that pilot starts.",
+    "headline": "Exports passed review. Choose a pilot workspace and approve it to unblock scheduled delivery.",
     "live": [],
     "in_flight": [
       {"title": "Workspace exports", "note": "Passed review. Waiting on your pilot approval.", "batch": "42"},

@@ -35,11 +35,13 @@ const syntheticState = () => ({
   batches: [
     { issue: 101, label: 'Invoice export #101', progress: 90, eta: at(90), status: 'review', gates: { Plan: 'done', Build: 'done', PR: 'review', Merged: 'pending' }, explain: { now: 'Waiting on the pilot approval.' } },
     { issue: 102, label: 'Report scheduler #102', progress: 40, eta: at(60 * 30), gates: { Plan: 'done', Build: 'building', PR: 'pending', Merged: 'pending' } },
+    { issue: 104, label: 'Future work', progress: 0, gates: { Plan: 'pending' } },
     { issue: 103, label: 'Workspace search #103', progress: 15, eta: 'soon-ish', gates: { Plan: 'building' } },
     { issue: 100, label: 'Login audit trail #100', progress: 100, status: 'done', gates: { Plan: 'done', Build: 'done', PR: 'done', Merged: 'done' }, explain: { now: 'Live for every workspace.' } },
   ],
   fleet: [
     { lane: 'Scheduler worker · building', status: 'building', eta: at(120), explain: { now: 'Saving weekly schedules works.' } },
+    { lane: 'Future worker', status: 'pending' },
     { lane: 'Finished worker', status: 'done' },
   ],
   milestones: [
@@ -243,7 +245,7 @@ try {
   check('restoring spendScript recomputes the spend', (await spendUntil('ok')).json?.totalUsd === 1234.57 && spendRunCount() === 2, spendRunCount());
 
   // ---------- binding ----------
-  const lsof = spawnSync('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8', timeout: 15000 }).stdout;
+  const lsof = spawnSync(existsSync('/usr/sbin/lsof') ? '/usr/sbin/lsof' : 'lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8', timeout: 15000 }).stdout;
   check('server listens on 127.0.0.1 only', lsof.includes(`127.0.0.1:${port}`) && !/\*:\d+|0\.0\.0\.0|\[::\]/.test(lsof), lsof);
 
   // ---------- health + overview ----------
@@ -262,6 +264,12 @@ try {
     overview.active.some(item => item.kind === 'job' && model.isIsoTime(item.eta)) && overview.active.every(item => item.eta === null || model.isIsoTime(item.eta)), overview.active);
   check('overview: invalid ETA prose is dropped', overview.active.find(item => item.key === '103')?.eta === null);
   check('overview: finished batches and workers are not active', !overview.active.some(item => item.key === '100' || item.title === 'Finished worker'));
+  check('overview: pending work stays out of active counts', !overview.active.some(item => item.key === '104' || item.title === 'Future worker'));
+  const authored = mock.state.brief;
+  mock.state.brief = { generated: true, headline: 'An old planning headline' };
+  const generated = (await http(port, '/api/overview')).json.lanes[0];
+  check('overview: generated headlines follow the current work', generated.headline === model.boardReadout(mock.state).headline, generated);
+  mock.state.brief = authored;
   check('overview: shipped includes done milestones and finished batches', overview.shipped.some(item => item.title === 'Login audit trail shipped') &&
     overview.shipped.some(item => item.title === 'Login audit trail #100') && !overview.shipped.some(item => item.title === 'Scheduler build started'), overview.shipped);
   check('overview: lane and overall ETA are the latest active ETA', app.eta === overview.active.map(item => item.eta).filter(Boolean).sort().at(-1) && overview.overall.eta === app.eta);
@@ -330,8 +338,10 @@ try {
   await writeFile(toolsConfig, JSON.stringify({ launchdPrefix: 'com.example-verify' }));
   const printed = spawnSync(process.execPath, [servicePath, 'print-plist', '--dir', boardDir, '--name', plistName], { encoding: 'utf8', timeout: 15000, env: { ...process.env, AGENT_TOOLS_CONFIG: toolsConfig } });
   check('command-service label uses launchdPrefix from AGENT_TOOLS_CONFIG', printed.stdout.includes(`<key>Label</key><string>com.example-verify.${plistName}</string>`), printed.stdout + printed.stderr);
-  const lint = spawnSync('/usr/bin/plutil', ['-lint', '-'], { input: printed.stdout, encoding: 'utf8', timeout: 15000 });
-  check('command-service print-plist passes plutil -lint -', printed.status === 0 && lint.status === 0, lint.stdout + lint.stderr + printed.stderr);
+  const lintOptions = { input: printed.stdout, encoding: 'utf8', timeout: 15000 };
+  const lint = process.platform === 'darwin' ? spawnSync('/usr/bin/plutil', ['-lint', '-'], lintOptions)
+    : spawnSync('python3', ['-c', 'import plistlib, sys; plistlib.loads(sys.stdin.buffer.read())'], lintOptions);
+  check('command-service print-plist generates a valid plist', printed.status === 0 && lint.status === 0, lint.stdout + lint.stderr + printed.stderr);
   const stableNode = existsSync('/opt/homebrew/bin/node') ? '/opt/homebrew/bin/node' : process.execPath;
   check('plist uses stable node, ThrottleInterval 2, port 4725, KeepAlive', printed.stdout.includes(`<array><string>${stableNode}</string>`) &&
     printed.stdout.includes('<key>ThrottleInterval</key><integer>2</integer>') && printed.stdout.includes('<key>COMMAND_BOARD_PORT</key><string>4725</string>') &&
@@ -409,7 +419,7 @@ function pageAudit() {
 
 async function browserChecks(origin) {
   const playwright = await loadPlaywright();
-  const browser = await playwright.chromium.launch({ headless: true });
+  const browser = await playwright.chromium.launch({ headless: true, executablePath: process.env.BOARD_CHROME || undefined });
   try {
     const viewports = [{ width: 390, height: 844 }, { width: 420, height: 800 }, { width: 1440, height: 900 }];
     for (const viewport of viewports) {

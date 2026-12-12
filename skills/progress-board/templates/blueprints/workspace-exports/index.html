@@ -53,7 +53,7 @@ button, select { font:inherit; color:inherit; }
 
 /* One quiet header row: the drawing, then its sections as one segmented control. */
 .bar { position:sticky; top:0; z-index:3; display:flex; align-items:center; gap:16px; min-height:52px; padding:8px max(var(--gutter),calc((100% - var(--measure)) / 2)); background:color-mix(in srgb,var(--bg) 86%,transparent); backdrop-filter:saturate(1.4) blur(12px); border-bottom:1px solid var(--line); }
-.bar h1 { flex:0 1 auto; min-width:0; font-size:var(--text-md); font-weight:650; letter-spacing:-.015em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bar h1 { flex:0 1 auto; min-width:0; font-size:var(--text-md); font-weight:650; letter-spacing:-.015em; line-height:1.25; overflow-wrap:anywhere; }
 .pills { flex:0 1 auto; min-width:0; display:flex; gap:2px; margin-left:auto; padding:3px; border-radius:10px; background:var(--sunk); overflow-x:auto; scrollbar-width:none; }
 .pills::-webkit-scrollbar { display:none; }
 .pills a { flex:none; display:inline-flex; align-items:center; min-height:28px; padding:4px 13px; border-radius:var(--radius-sm); color:var(--muted); font-size:var(--text-sm); font-weight:550; text-decoration:none; white-space:nowrap; transition:background .15s var(--ease),color .15s var(--ease); }
@@ -72,7 +72,8 @@ main { max-width:calc(var(--measure) + 2 * var(--gutter)); margin:0 auto; paddin
 
 /* The diagram sits on a themed surface. Inline SVG is re-inked from tokens; nothing is colour-inverted. */
 .frame { position:relative; margin-top:14px; border-radius:var(--radius-md); overflow:hidden; background:var(--diagram-surface); box-shadow:var(--ring); }
-.canvas { position:relative; height:clamp(300px,60vh,640px); overflow:hidden; cursor:grab; touch-action:none; background:var(--diagram-surface) radial-gradient(var(--diagram-dot) 1px,transparent 1px) 0 0/20px 20px; }
+.canvas { position:relative; height:clamp(252px,calc(60vh - 48px),630px); overflow:hidden; cursor:grab; touch-action:none; background:var(--diagram-surface) radial-gradient(var(--diagram-dot) 1px,transparent 1px) 0 0/20px 20px; }
+.canvas[data-more=""] { touch-action:pan-y; cursor:zoom-in; }
 /* An edge fades where the drawing runs past it, so a drawing too large for the canvas reads as "more this way". */
 .canvas { --more-left:0px; --more-right:0px; --more-up:0px; --more-down:0px;
   mask-image:linear-gradient(to right,transparent,#000 var(--more-left),#000 calc(100% - var(--more-right)),transparent),linear-gradient(to bottom,transparent,#000 var(--more-up),#000 calc(100% - var(--more-down)),transparent);
@@ -83,15 +84,17 @@ main { max-width:calc(var(--measure) + 2 * var(--gutter)); margin:0 auto; paddin
 .canvas[data-more~=down] { --more-down:32px; }
 .canvas.dragging { cursor:grabbing; }
 .canvas:focus-visible { outline-offset:-3px; }
-/* Zoom lives on the drawing, where the hand already is: out, the current scale, in, then the two presets. */
-.tools { position:absolute; right:12px; bottom:12px; z-index:1; display:flex; align-items:center; gap:1px; padding:3px; border-radius:10px; background:var(--card); box-shadow:var(--float); }
-.tools button { display:grid; place-items:center; min-width:30px; min-height:30px; padding:0 9px; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--muted); font-size:var(--text-sm); font-weight:600; cursor:pointer; transition:background .12s var(--ease),color .12s var(--ease); }
+/* The last branch stays visible when fitting a tall drawing. */
+.tools { display:flex; align-items:center; justify-content:flex-end; gap:2px; padding:4px 10px; border-top:1px solid var(--line); background:var(--card); }
+.tools button { display:grid; place-items:center; min-width:36px; min-height:36px; padding:0 10px; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--muted); font-size:var(--text-sm); font-weight:600; cursor:pointer; transition:background .12s var(--ease),color .12s var(--ease); }
 .tools button:hover { background:var(--sunk); color:var(--ink); }
 .tools button:active { background:var(--line-strong); }
-.tools button[data-zoom=in],.tools button[data-zoom=out] { padding:0; font-size:var(--text-md); font-weight:500; line-height:1; }
+.tools button:disabled { opacity:.45; background:transparent; cursor:default; }
+.tools button[aria-pressed=true] { background:var(--sunk); color:var(--ink); }
+.tools button[data-zoom=in],.tools button[data-zoom=out] { padding:0; font-size:var(--text-lg); font-weight:500; line-height:1; }
 .tools output { min-width:44px; color:var(--ink); font-size:var(--text-sm); font-weight:600; font-variant-numeric:tabular-nums; text-align:center; }
 .tools i { width:1px; height:16px; margin:0 3px; background:var(--line-strong); }
-.hint { position:absolute; left:14px; bottom:16px; z-index:1; padding:2px 8px; border-radius:var(--radius-pill); background:color-mix(in srgb,var(--diagram-surface) 82%,transparent); color:var(--quiet); font-size:var(--text-xs); pointer-events:none; }
+.hint { margin-right:auto; padding-left:6px; color:var(--quiet); font-size:var(--text-sm); }
 .diagram { position:absolute; left:0; top:0; transform-origin:0 0; user-select:none; }
 .diagram > img { display:block; max-width:none; pointer-events:none; }
 .diagram > svg { display:block; max-width:none; pointer-events:none; background:transparent !important; color:var(--diagram-ink); }
@@ -117,20 +120,27 @@ footer:empty { display:none; }
 
 :root.embedded { --gutter:20px; }
 @media (max-width:740px) { :root,:root.embedded { --gutter:12px; } }
+@media (max-width:900px) {
+  .pills { display:none; }
+  .picker:not([hidden]) { display:block; min-height:40px; }
+}
 @media (max-width:640px) {
   .bar { gap:10px; min-height:48px; }
   .bar h1 { font-size:15px; }
-  .pills { display:none; }
-  .picker:not([hidden]) { display:block; }
   main { padding-block:14px 24px; }
   .section-head h2 { font-size:var(--text-md); }
-  .canvas { height:clamp(280px,56vh,560px); }
-  .tools { right:8px; bottom:8px; }
-  .tools button { min-width:34px; min-height:34px; }
-  .hint { display:none; }
+  .canvas { height:clamp(240px,calc(56vh - 48px),544px); }
+  .tools { padding:2px 6px; }
+  .tools button { min-width:44px; min-height:44px; }
+  .hint { font-size:var(--text-xs); }
+  .hint span { display:none; }
   .summary { grid-template-columns:minmax(0,1fr); }
   .summary article { padding:14px 16px; }
   .summary article + article { border-left:0; border-top:1px solid var(--line); }
+}
+@media (max-width:360px) {
+  .hint { display:none; }
+  .tools { justify-content:center; }
 }
 @media (prefers-reduced-motion: no-preference) { .diagram.easing { transition:transform .18s var(--ease); } }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
@@ -173,7 +183,7 @@ footer:empty { display:none; }
   <footer id="links"></footer>
 </main>
 <script>
-const READABLE_SCALE = 0.72, MIN_SCALE = 0.2, MAX_SCALE = 3;
+const MAX_SCALE = 3;
 const dataScript = document.getElementById('blueprint-data') ?? document.getElementById('blueprint');
 const blueprint = JSON.parse(dataScript.textContent);
 let embeddedSvgs;
@@ -196,14 +206,13 @@ $('#picker').innerHTML = navigation.map(s => `<option value="${esc(s.id)}">${esc
 // One section needs no switcher, and a section named like the drawing needs no second heading.
 $('#pills').hidden = $('#picker').hidden = navigation.length < 2;
 const repeatsTitle = section => sections.length === 1 && section.label === blueprint.title;
-const zoomKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 $('#sections').innerHTML = sections.map(s => `
   <section class="view" id="${esc(s.id)}" aria-labelledby="h-${esc(s.id)}" hidden>
     <div class="section-head"><h2 id="h-${esc(s.id)}"${repeatsTitle(s) ? ' class="sr"' : ''}>${esc(s.label)}</h2>${s.intro ? `<p>${esc(s.intro)}</p>` : ''}</div>
     <div class="frame">
       <div class="canvas" tabindex="0" role="img" aria-label="${esc(s.alt || s.label)}"><div class="diagram"></div></div>
-      <span class="hint" aria-hidden="true">Drag to pan · ${zoomKey} + scroll to zoom · 0 fits</span>
-      <div class="tools" role="toolbar" aria-label="${esc(s.label)} diagram controls">
+      <div class="tools" role="group" aria-label="${esc(s.label)} diagram controls">
+        <span class="hint">Select to zoom<span> · Drag to pan · Press 0 to fit</span></span>
         <button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out (−)">−</button>
         <output aria-live="polite" title="Current zoom">100%</output>
         <button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in (+)">+</button>
@@ -243,8 +252,10 @@ async function loadDiagram(host, src, index) {
     if (svg?.localName !== 'svg') throw new Error('Expected an SVG diagram');
     const box = svg.viewBox?.baseVal;
     const dimensions = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
-    const width = parseFloat(svg.getAttribute('width')) || box?.width || dimensions?.[2] || 800;
-    const height = parseFloat(svg.getAttribute('height')) || box?.height || dimensions?.[3] || 600;
+    // A percentage is relative to the host. Only an absolute length can override the viewBox here.
+    const pixels = attr => /^\d+(?:\.\d+)?(?:px)?$/.test(attr) ? parseFloat(attr) : 0;
+    const width = pixels(svg.getAttribute('width')) || box?.width || dimensions?.[2] || 800;
+    const height = pixels(svg.getAttribute('height')) || box?.height || dimensions?.[3] || 600;
     svg.setAttribute('width', width);
     svg.setAttribute('height', height);
     svg.removeAttribute('style');
@@ -269,40 +280,50 @@ function setupDiagram(view, size) {
   const diagram = canvas.querySelector('.diagram');
   const output = view.querySelector('output');
   const pointers = new Map();
-  let x = 0, y = 0, scale = 1, fitted = true, whole = false;
+  const controls = Object.fromEntries([...view.querySelectorAll('[data-zoom]')].map(button => [button.dataset.zoom, button]));
+  let x = 0, y = 0, scale = 1, fitted = true, tap;
+  const inset = 12;
+  canvas.style.maxHeight = Math.max(220, Math.ceil(size.height) + 2 * inset) + 'px';
+  const fitScale = () => Math.min(1, (canvas.clientWidth - inset * 2) / size.width, (canvas.clientHeight - inset * 2) / size.height);
+  // Keep the diagram on the canvas even when the viewer resizes during a drag.
+  const align = (offset, room, extent) => extent <= room - inset * 2 ? (room - extent) / 2
+    : Math.max(room - extent - inset, Math.min(inset, offset));
   const draw = () => {
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    x = align(x, width, size.width * scale);
+    y = align(y, height, size.height * scale);
     diagram.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
-    output.value = `${Math.round(scale * 100)}%`;
-    canvas.dataset.more = [x < -1 && 'left', x + size.width * scale > canvas.clientWidth + 1 && 'right',
-      y < -1 && 'up', y + size.height * scale > canvas.clientHeight + 1 && 'down'].filter(Boolean).join(' ');
+    const percent = `${Math.round(scale * 100)}%`;
+    if (output.value !== percent) output.value = percent;
+    if (controls.in.disabled !== (scale >= MAX_SCALE)) controls.in.disabled = scale >= MAX_SCALE;
+    if (controls.out.disabled !== fitted) controls.out.disabled = fitted;
+    if (controls.fit.getAttribute('aria-pressed') !== String(fitted)) controls.fit.setAttribute('aria-pressed', String(fitted));
+    const more = [x < -1 && 'left', x + size.width * scale > width + 1 && 'right',
+      y < -1 && 'up', y + size.height * scale > height + 1 && 'down'].filter(Boolean).join(' ');
+    if (canvas.dataset.more !== more) canvas.dataset.more = more;
   };
-  const clampScale = value => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
-  // The opening view never shrinks text below 72%: a large drawing starts at its top-left corner and pans instead of
-  // becoming unreadable. Asking for Fit shows the whole drawing, however small that makes it.
-  function fit(all = whole) {
-    if (!canvas.clientWidth) return;
-    whole = all;
-    const inside = Math.min(1, (canvas.clientWidth - 24) / size.width, (canvas.clientHeight - 24) / size.height);
-    scale = clampScale(whole ? inside : Math.max(READABLE_SCALE, inside));
-    x = Math.max(12, (canvas.clientWidth - size.width * scale) / 2);
-    y = Math.max(12, (canvas.clientHeight - size.height * scale) / 2);
+  function fit() {
+    if (canvas.clientWidth <= inset * 2) return;
+    scale = fitScale();
     fitted = true;
     draw();
   }
   function zoom(next, ax = canvas.clientWidth / 2, ay = canvas.clientHeight / 2) {
-    next = clampScale(next);
+    const minimum = fitScale();
+    next = Math.min(MAX_SCALE, Math.max(minimum, next));
     x = ax - (ax - x) * next / scale;
     y = ay - (ay - y) * next / scale;
     scale = next;
-    fitted = false;
+    fitted = next === minimum;
     draw();
   }
-  const pan = (dx, dy) => { x += dx; y += dy; fitted = false; draw(); };
+  const pan = (dx, dy) => { if (!fitted) { x += dx; y += dy; draw(); } };
   const point = event => { const r = canvas.getBoundingClientRect(); return {x:event.clientX - r.left, y:event.clientY - r.top}; };
   view.querySelector('.tools').addEventListener('click', event => {
     const action = event.target.closest('button')?.dataset.zoom;
+    if (!action) return;
     diagram.classList.add('easing');
-    if (action === 'fit') fit(true);
+    if (action === 'fit') fit();
     else if (action === 'actual') zoom(1);
     else if (action === 'in') zoom(scale * 1.25);
     else if (action === 'out') zoom(scale * 0.8);
@@ -318,6 +339,7 @@ function setupDiagram(view, size) {
     if (event.button !== 0 || pointers.size >= 2) return;
     canvas.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, point(event));
+    tap = pointers.size === 1 ? point(event) : null;
     canvas.classList.add('dragging');
     diagram.classList.remove('easing');
   });
@@ -325,6 +347,8 @@ function setupDiagram(view, size) {
     const before = pointers.get(event.pointerId);
     if (!before) return;
     const after = point(event);
+    if (tap && Math.hypot(after.x - tap.x, after.y - tap.y) < 5) return;
+    tap = null;
     const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
     pointers.set(event.pointerId, after);
     if (other) {
@@ -332,19 +356,30 @@ function setupDiagram(view, size) {
       zoom(scale * ratio, (after.x + other.x) / 2, (after.y + other.y) / 2);
     } else pan(after.x - before.x, after.y - before.y);
   });
+  canvas.addEventListener('pointerup', event => {
+    if (!tap || !pointers.has(event.pointerId)) return;
+    diagram.classList.add('easing');
+    if (scale >= 2) fit();
+    else zoom(scale < 1 ? 1 : 2, tap.x, tap.y);
+    tap = null;
+  });
   canvas.addEventListener('lostpointercapture', event => {
     pointers.delete(event.pointerId);
     if (!pointers.size) canvas.classList.remove('dragging');
   });
   canvas.addEventListener('keydown', event => {
     const actions = {ArrowLeft:() => pan(40, 0), ArrowRight:() => pan(-40, 0), ArrowUp:() => pan(0, 40), ArrowDown:() => pan(0, -40),
-      '+':() => zoom(scale * 1.25), '=':() => zoom(scale * 1.25), '-':() => zoom(scale * 0.8), '0':() => fit(true), '1':() => zoom(1)};
+      '+':() => zoom(scale * 1.25), '=':() => zoom(scale * 1.25), '-':() => zoom(scale * 0.8), '0':fit, '1':() => zoom(1)};
     if (!Object.hasOwn(actions, event.key)) return;
     event.preventDefault();
     diagram.classList.add('easing');
     actions[event.key]();
   });
-  new ResizeObserver(() => { if (fitted) fit(); }).observe(canvas);
+  new ResizeObserver(() => {
+    if (canvas.clientWidth <= inset * 2) return;
+    if (fitted || scale <= fitScale()) fit();
+    else draw();
+  }).observe(canvas);
   fit();
 }
 

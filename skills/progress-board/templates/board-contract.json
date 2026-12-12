@@ -1,7 +1,7 @@
 {
   "version": 1,
   "runtime": {
-    "version": "2026.12.09.2",
+    "version": "2026.12.11.1",
     "files": ["server.mjs", "board-service.mjs", "index.html", "board.css", "board.js", "board-model.mjs", "board-update.mjs", "board-contract.json", "verify-board.mjs"],
     "data": ["config.json", "state.json", "how-it-works.json", "owner-replies.json", "blueprints"]
   },
@@ -42,6 +42,8 @@
         {"path": "dag.nodes.*.status", "type": "status"},
         {"path": "dag.edges", "type": "array", "required": true},
         {"path": "liveSync", "type": "object"},
+        {"path": "snapshotAt", "type": "timestamp"},
+        {"path": "liveSync.enabled", "type": "boolean"},
         {"path": "liveSync.releaseUrl", "type": "text"},
         {"path": "liveSync.fileLeasesPath", "type": "text"},
         {"path": "liveSync.github", "type": "boolean"},
@@ -64,6 +66,7 @@
         {"path": "models.*.effort", "type": "text", "required": true},
         {"path": "snapshot_note", "type": "text"},
         {"path": "brief", "type": "object"},
+        {"path": "brief.generated", "type": "boolean"},
         {"path": "brief.updated_at", "type": "timestamp", "required": true},
         {"path": "brief.headline", "type": "text", "required": true},
         {"path": "brief.live", "type": "array", "required": true},
@@ -147,6 +150,8 @@
         {"path": "batches.*.slices.*.tasks", "type": "array"},
         {"path": "batches.*.slices.*.tasks.*.label", "type": "text", "required": true},
         {"path": "batches.*.slices.*.tasks.*.status", "type": "status", "required": true},
+        {"path": "batches.*.slices.*.tasks.*.deferredReason", "type": "text"},
+        {"path": "batches.*.slices.*.skills.*.unverifiedReason", "type": "text"},
         {"path": "batches.*.slices.*.skills", "type": "array"},
         {"path": "batches.*.slices.*.skills.*.name", "type": "text", "required": true},
         {"path": "batches.*.slices.*.skills.*.status", "type": "status", "required": true},
@@ -176,6 +181,9 @@
         {"path": "phaseDefinitions.*.label", "type": "text", "required": true},
         {"path": "phaseDefinitions.*.purpose", "type": "text", "required": true},
         {"path": "batchStories", "type": "object", "required": true},
+        {"path": "batchStories.*.generated", "type": "boolean"},
+        {"path": "batchStories.*.beforeLabel", "type": "text"},
+        {"path": "batchStories.*.afterLabel", "type": "text"},
         {"path": "batchStories.*.summary", "type": "text", "required": true},
         {"path": "batchStories.*.before", "type": "text", "required": true},
         {"path": "batchStories.*.after", "type": "text", "required": true},
@@ -292,7 +300,7 @@
         "GET /blueprints/<slug>/*": ["Files inside the explicitly configured real mount"],
         "POST /api/owner-reply": ["ok", "saved", "delivered", "deliveryError?"],
         "GET /api/live-sync": ["enabled", "checkedAt?", "release?", "pulls?", "leases?", "threads?"],
-        "POST /api/open-url": ["204 after opening on the server host; browsers open links natively"]
+        "POST /api/open-url": ["400 for local JSON POST. Browsers open links natively."]
       },
       "liveSync": {
         "polling": "GitHub, T3 and production release results are cached for 60 seconds by default. SSE also publishes lease file changes. Remote source failures preserve the last successful result with stale: true. An unavailable source with no result returns ok: false.",
@@ -598,7 +606,7 @@
     {
       "id": "open-url-allowlist",
       "layer": "http",
-      "description": "Reject URLs outside the configured GitHub allowlist.",
+      "description": "Reject host-side URL launches for every destination.",
       "status": 400
     },
     {
@@ -629,8 +637,13 @@
     {
       "id": "overview-progress",
       "layer": "browser",
-      "description": "Show the wheel. Cap it while any workstream or rollout step is incomplete.",
+      "description": "Show the wheel and its calculation. Cap it while workstreams, rollout steps or tracked active jobs remain open.",
       "maxIncomplete": 99
+    },
+    {
+      "id": "startup-work",
+      "layer": "browser",
+      "description": "Load the guide once, take the first snapshot from one healthy stream and build detail views only when opened."
     },
     {
       "id": "live-reload",

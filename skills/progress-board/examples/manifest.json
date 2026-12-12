@@ -1,0 +1,18 @@
+{
+  "state": {
+    "batches": [
+      {
+        "id": "monthly-statement",
+        "name": "Download a monthly statement",
+        "label": "Monthly statements",
+        "progress": 0,
+        "gates": { "Plan": "pending", "Build": "pending", "Review": "pending", "Release": "pending" },
+        "explain": {
+          "what": "Account holders can download a statement for a month they choose.",
+          "why": "They can reconcile their accounts without asking support for a copy.",
+          "now": "Confirm which balances and transactions the statement should include."
+        }
+      }
+    ]
+  }
+}

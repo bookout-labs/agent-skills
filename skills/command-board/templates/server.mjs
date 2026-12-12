@@ -108,11 +108,11 @@ async function readLane(lane) {
   const tag = { laneId: lane.id, laneLabel: lane.label };
   const batches = (board.batches ?? []).map(batch => ({ batch, status: model.batchState(batch, guide, board.quality) }));
   const active = [
-    ...batches.filter(({ status }) => status !== 'done').map(({ batch, status }) => ({
+    ...batches.filter(({ status }) => ['building', 'review', 'blocked'].includes(status)).map(({ batch, status }) => ({
       ...tag, kind: 'batch', key: model.batchKey(batch), title: text(batch.label ?? batch.name) || `#${model.batchKey(batch)}`,
-      status, progress: percent(batch.progress), eta: isoOrNull(batch.eta), detail: text(batch.explain?.now, 400),
+      status, progress: percent(model.batchProgress?.(batch, status) ?? batch.progress), eta: isoOrNull(batch.eta), detail: text(batch.explain?.now, 400),
     })),
-    ...(board.fleet ?? []).filter(job => job && job.status !== 'done').map(job => ({
+    ...(board.fleet ?? []).filter(job => job && ['building', 'review', 'blocked'].includes(job.status)).map(job => ({
       ...tag, kind: 'job', key: text(job.threadId ?? job.lane, 200), title: text(job.lane ?? job.title) || 'Worker',
       status: text(job.status, 40) || 'building', progress: percent(job.progress), eta: isoOrNull(job.eta),
       detail: text(job.lastUpdate ?? job.explain?.now, 400),
@@ -139,7 +139,7 @@ async function readLane(lane) {
     };
   });
   return {
-    lane: { id: lane.id, label: lane.label, url: lane.link, online: true, headline: text(board.brief?.headline, 400),
+    lane: { id: lane.id, label: lane.label, url: lane.link, online: true, headline: text(model.boardReadout?.(board, guide).headline ?? board.brief?.headline, 400),
       percent: progress.percent, done: progress.done, total: progress.total, eta: latest(active.map(item => item.eta)),
       active: active.length, waiting: needsOwner.filter(ask => !ask.reply).length },
     active, shipped, needsOwner,
