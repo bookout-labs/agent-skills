@@ -63,9 +63,15 @@ otherwise):
 8. **Stall, oscillation & revert guards:** Commit before every score pass; if a
    change regresses a passing category without net gain, revert cleanly. If the
    lowest category stalls or oscillates for **2 consecutive rounds** (or two
-   seats give contradictory asks on the same element), stop looping and surface
-   an **Owner Call**. Pause for a check-in after **8–10 rounds** unless the user
-   explicitly asks for an unbounded run.
+   seats give contradictory asks on the same element), stop looping and resolve
+   using the locked visual North Star + design principles (only escalating to an
+   Owner Call for genuine product-direction conflicts).
+9. **Autonomous craft judgment & continuous shipping:** For screen hill-climbs,
+   do **not** pause or block waiting for the owner to approve mockups, council
+   rounds, or single-screen PR merges. The coordinator locks a concrete visual
+   North Star mockup up front, judges craft internally with the three-model
+   council against that North Star and deterministic floor, and ships
+   continuously.
 
 ## 3. Modes
 
@@ -113,6 +119,13 @@ When the subject is UI, static idle screenshots alone cannot evaluate
 responsiveness, interactive components, or motion. Every UI council run uses a
 frozen manifest plus dynamic evidence:
 
+0. **Visual North Star mockup (Round 0, mandatory for UI/screen work):** Before
+   editing screen code or running climb rounds, build a real, high-fidelity
+   HTML/CSS visual screen mockup using the app's actual design tokens and
+   synthetic records (covering desktop/phone, dark/light, and key states — never
+   Mermaid flow diagrams alone). Render it to preview/PNG and archive it under
+   `<run-dir>/mockups/` as the concrete visual target for both the builder and
+   the council. Judge and lock it internally without blocking on the owner.
 1. **Frozen capture manifest (Round 0):** Lock the exact capture list once and
    reuse it unchanged every round so scores cannot be gamed by dropping hard
    views. Include:
