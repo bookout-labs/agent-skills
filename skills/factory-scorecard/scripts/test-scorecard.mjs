@@ -218,6 +218,53 @@ function rerun(run, log, extra = {}) {
   });
 }
 
+test('CodeQL summary adds no attempt when its analysis is observed and cannot stand in for it', () => {
+  const summary = { name: 'CodeQL', conclusion: 'SUCCESS', detailsUrl: `https://github.com/${repo}/runs/99?check_suite_focus=true` };
+  const analysis = { ...green, name: 'Analyze (javascript-typescript)', workflowName: 'CodeQL' };
+  const row = (number, check, jobs) => pull(number, now, 60, {
+    headRefOid: sha('a'), statusCheckRollup: [summary, check], jobs,
+  });
+  const data = sample('codeql', [
+    row(1, analysis), row(2, green),
+    row(3, { ...analysis, detailsUrl: jobUrl(3, 2, 32) }, [
+      { ...job(3, 1, 'failure'), name: analysis.name }, { ...job(3, 2, 'success'), name: analysis.name },
+    ]),
+  ]);
+  assert.deepEqual(data.ci, { firstAttemptGreen: 1, firstPassGreen: 1, observed: 2, missingHistory: 1, finalGreen: 3, finalObserved: 3 });
+});
+
+test('a green final head retains an earlier CI failure and excludes a missing initial attempt', () => {
+  const row = (number, jobs) => pull(number, now, 60, {
+    headRefOid: sha('b'), statusCheckRollup: [green], jobs,
+  });
+  const data = sample('earlier-heads', [
+    row(1, [job(7, 1, 'failure')]), row(2, [job(8, 2, 'success')]), row(3, [job(9, 1, 'success')]),
+  ]);
+  assert.equal(data.firstPassCiGreenPct, 50);
+  assert.deepEqual(data.ci, { firstAttemptGreen: 1, firstPassGreen: 1, observed: 2, missingHistory: 1, finalGreen: 3, finalObserved: 3 });
+});
+
+test('a timeout belongs only to its named test in each recovered job', () => {
+  const log = 'FAIL grid.test.ts > sorts rows\nTypeError: invalid row\nFAIL grid.test.ts > opens row\nTimeoutError: waiting';
+  const data = sample('adjacent', [rerun(1, log), rerun(2, log)]);
+  assert.deepEqual(data.topFlakes.map(f => [f.testId, f.reason, f.count]), [['grid.test.ts > opens row', 'timeout', 2]]);
+  assert.equal(data.proposedFixes.length, 1);
+});
+
+test('distinct defects in one file rank separately across three heads', () => {
+  const comments = ['stale rendering', 'incorrect sorting', 'dropped selection'].map((issue, i) =>
+    verdict('abc'[i], 'CHANGES', `1. src/grid.ts:${11 + i} ${issue} → fix`));
+  const data = sample('distinct', [pull(1, now, 60, { comments })]);
+  assert.deepEqual(data.premiseStops, []);
+  assert.equal(new Set(data.proposedFixes.map(f => f.id)).size, 3);
+});
+
+test('verification prose cannot add blocking families', () => {
+  const comments = [verdict('a', 'CHANGES', '1. src/grid.ts:11 missing validation → fix\n\nVerification: lint and timeout tests passed.')];
+  const data = sample('verification', [pull(1, now, 60, { comments })]);
+  assert.deepEqual(data.proposedFixes.map(f => f.title), ['Missing edge-case validation']);
+});
+
 test('first attempts exclude unavailable histories, reruns stay red even without changes', () => {
   const data = sample('attempts', [
     rerun(1, '', { comments: [verdict('a', 'CHANGES', 'schema mismatch')] }), rerun(2, ''),
@@ -267,8 +314,8 @@ test('only independent proofs for the same test and reason qualify, with ledger 
   assert.equal(sample('perturbed', [], args).topFlakes[0].count, 2);
 });
 
-test('three path-based blockers stop that fix and ignore the notes section', () => {
-  const comments = [...'abc'].map(h => verdict(h, 'CHANGES', '1. src/grid.ts:11 stale rows → fix\nNotes:\n- lint'));
+test('three reports of the same defect stop that fix even when the line moves', () => {
+  const comments = [...'abc'].map((h, i) => verdict(h, 'CHANGES', `1. src/grid.ts:${11 + i} stale rows → fix\nNotes:\n- lint`));
   const data = sample('cap', [pull(1, now, 60, { comments })]);
   assert.deepEqual(data.premiseStops.map(s => s.family), ['src/grid.ts']);
   assert.deepEqual(data.proposedFixes, []);
@@ -528,7 +575,12 @@ test('live GitHub path lists PRs, reads failed logs and includes in-window inlin
   const githubFixture = join(root, 'gh-prs.json');
   const url = `https://github.com/${repo}/actions/runs/111/attempts/2/job/222`;
   const context = { conclusion: 'SUCCESS', name: 'test', detailsUrl: url, completedAt: middle };
-  put(githubFixture, [pull(11, now, 18, { headRefOid: sha('a'), comments: [verdict('a', 'CHANGES', 'lint', 11)], statusCheckRollup: [context] }), pull(12, afterWindow, 19)]);
+  put(githubFixture, [
+    pull(11, now, 18, { headRefName: 'sample', headRefOid: sha('a'), comments: [verdict('a', 'CHANGES', 'lint', 11)], statusCheckRollup: [context] }),
+    pull(12, afterWindow, 19),
+    ...['topic/grid', 'unavailable'].map((headRefName, i) =>
+      pull(13 + i, now, 18, { headRefName, headRefOid: sha('b'), statusCheckRollup: [green] })),
+  ]);
   const cli = join(bin, 'gh');
   writeFileSync(cli, '#!' + node + '\n' + [
     "const fs = require('node:fs');",
@@ -536,6 +588,16 @@ test('live GitHub path lists PRs, reads failed logs and includes in-window inlin
     "fs.appendFileSync(process.env.MOCK_TRACE, JSON.stringify(args) + '\\n');",
     "if (args[0] === 'pr') process.stdout.write(fs.readFileSync(process.env.MOCK_FIXTURE));",
     "else if (args[0] === 'run') console.log('flaky check: sample-ui');",
+    "else if (args.at(-1).includes('branch=unavailable')) process.exit(1);",
+    "else if (args.at(-1).includes('branch=sample')) console.log(" +
+      JSON.stringify(JSON.stringify([{ workflow_runs: [{ id: 111, head_sha: sha('a'), pull_requests: [{ number: 11 }] }] }])) + ");",
+    "else if (args.at(-1).includes('branch=topic%2Fgrid')) console.log(" +
+      JSON.stringify(JSON.stringify([
+        { workflow_runs: [{ id: 1, head_sha: sha('b'), pull_requests: [{ number: 13 }] }] },
+        { workflow_runs: [{ id: 7, head_sha: sha('a'), pull_requests: [{ number: 13 }] }] },
+      ])) + ");",
+    "else if (args.at(-1).includes('/actions/runs/7/jobs?filter=all')) console.log(" +
+      JSON.stringify(JSON.stringify([{ jobs: [job(7, 1, 'failure')] }])) + ");",
     "else if (args.at(-1).includes('/actions/runs/111/jobs?filter=all')) console.log(" +
       JSON.stringify(JSON.stringify([{ jobs: [job(111, 1, 'failure'), { ...job(111, 2, 'success'), id: 222 }] }])) + ");",
     "else if (args.at(-1).includes('/milestones?')) console.log('[[]]');",
@@ -555,10 +617,11 @@ test('live GitHub path lists PRs, reads failed logs and includes in-window inlin
   const data = JSON.parse(success(result));
   const args = readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   const fields = args.find(call => call[0] === 'pr').at(-1).split(',');
-  assert.ok(fields.includes('comments') && fields.includes('headRefOid'));
+  assert.ok(fields.includes('comments') && fields.includes('headRefOid') && fields.includes('headRefName'));
   assert.ok(args.some(call => call.includes('1111') && call.includes('--log-failed')));
   assert.equal(data.firstPassCiGreenPct, 0);
-  assert.equal(data.ci.finalGreen, 1);
+  assert.deepEqual(data.ci, { firstAttemptGreen: 0, firstPassGreen: 0, observed: 2, missingHistory: 1, finalGreen: 3, finalObserved: 3 });
+  assert.equal(data.gaps.ciJobsUnavailable, 1);
   assert.equal(data.reviewFixRounds, 1);
   assert.deepEqual(data.topFlakeSightings, [{ testId: 'sample-ui', count: 1, repos: [repo], prs: [`${repo}#11`] }]);
   assert.deepEqual(data.topChurnCauses.map(item => item.cause), ['missing_edge_case_validation', 'static_complexity_or_lint']);
