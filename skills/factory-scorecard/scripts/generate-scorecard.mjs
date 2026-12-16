@@ -10,9 +10,11 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { logFailures } from '../../merge-queue-guard/scripts/ci-failures.ts';
+
 const DAY = 86_400_000;
 const PR_LIMIT = 50;
-const PR_FIELDS = 'number,title,url,createdAt,mergedAt,reviews,statusCheckRollup';
+const PR_FIELDS = 'number,title,url,createdAt,mergedAt,headRefOid,headRefName,comments,reviews,statusCheckRollup';
 const REPO = /^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i;
 const FAILED = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STALE', 'STARTUP_FAILURE']);
 const CHURN = {
@@ -175,6 +177,10 @@ function github(args) {
   return invoke('gh', args);
 }
 
+function pages(repo, path) {
+  return JSON.parse(github(['api', '--paginate', '--slurp', `repos/${repo}/${path}`]));
+}
+
 function pullRows(values, repos, gaps, window) {
   if (values['prs-fixture']) {
     const rows = readJson(values['prs-fixture'], 'PR fixture');
@@ -208,14 +214,13 @@ function mergedPulls(rows, window) {
     const key = `${repo}#${pr.number}`;
     if (seen.has(key)) return [];
     seen.add(key);
-    const reviews = pr.reviews ?? [];
-    const failedChecks = (pr.statusCheckRollup ?? []).filter(check => FAILED.has(check.conclusion ?? check.state));
-    return [{ ...pr, repo, reviews, failedChecks, minutes: (merged - created) / 60_000 }];
+    return [{ ...pr, repo, reviews: pr.reviews ?? [], comments: pr.comments ?? [], minutes: (merged - created) / 60_000 }];
   });
 }
 
 function ledgerEvents(paths, window) {
   const flakes = new Map();
+  const proofs = [];
   const reEnqueues = new Set();
   const known = new Map();
   function remember(repo, testId) {
@@ -240,7 +245,9 @@ function ledgerEvents(paths, window) {
       const testId = cleanId(record.testId);
       if (!testId) throw Error('Invalid test ID in flake ledger');
       remember(repo, testId);
-      if (window.inWindow(at)) flakes.set(JSON.stringify([repo, pr, head, testId]), { repo, pr, testId });
+      if (!window.inWindow(at)) continue;
+      flakes.set(JSON.stringify([repo, pr, head, testId]), { repo, pr, testId });
+      if (record.proof === 'deterministic-perturbation') proofs.push({ ...record, repo, headSha: head, testId });
     }
     for (const record of ledger.reEnqueues) {
       const { repo, pr, head, at } = visit(record);
@@ -251,7 +258,7 @@ function ledgerEvents(paths, window) {
       if (REPO.test(entry?.repo ?? '') && cleanId(entry.testId)) remember(entry.repo.toLowerCase(), cleanId(entry.testId));
     }
   }
-  return { flakes: [...flakes.values()], reEnqueues: reEnqueues.size, known };
+  return { flakes: [...flakes.values()], proofs, reEnqueues: reEnqueues.size, known };
 }
 
 function evidenceInLogs(log, known) {
@@ -274,34 +281,156 @@ function actionJob(check, repo) {
   if (action?.[1].toLowerCase() === repo) return { run: action[2], attempt: action[3], job: action[4] };
 }
 
-function ciFlakes(prs, ledger, window, offline, gaps) {
+function greenChecks(checks) {
+  const results = checks.map(c => (c.conclusion ?? c.state)?.toUpperCase());
+  if (results.some(result => FAILED.has(result))) return false;
+  return results.length && results.every(result => ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(result)) ? true : null;
+}
+
+function pullRuns(pr, offline, gaps) {
+  if (offline) return new Map((pr.jobs ?? []).map(j => [String(j.run_id), { head: j.head_sha }]));
+  try {
+    const range = encodeURIComponent(pr.createdAt + '..' + pr.mergedAt);
+    const pullRef = `refs/pull/${pr.number}/head`;
+    const runs = new Map();
+    for (const ref of [pr.headRefName, pullRef]) {
+      const history = pages(pr.repo, `actions/runs?branch=${encodeURIComponent(ref)}&created=${range}&per_page=100`);
+      const rows = history.flatMap(page => page.workflow_runs);
+      if (rows.length < history[0].total_count) return null;
+      for (const run of rows) {
+        const matches = run.pull_requests?.length
+          ? run.pull_requests.some(pull => pull.number === pr.number)
+          : ref === pullRef || run.event === 'pull_request' || run.event === 'push' || run.head_sha === pr.headRefOid;
+        if (matches) runs.set(String(run.id), { head: run.head_sha });
+      }
+    }
+    return runs;
+  } catch {
+    gaps.ciJobsUnavailable++;
+    return null;
+  }
+}
+
+function checkHistory(pr, offline, runs, gaps, window) {
+  const first = [];
+  const failed = [];
+  const checks = pr.statusCheckRollup ?? [];
+  const pending = pullRuns(pr, offline, gaps) ?? new Map();
+  let complete = offline || (pending.size > 0 && checks.every(check => {
+    const job = actionJob(check, pr.repo);
+    return !job || pending.has(job.run);
+  }));
+  const hasAnalysis = checks.some(c => actionJob(c, pr.repo) &&
+    /^CodeQL\b|^Analyze(?: \(|$)/i.test(c.workflowName || c.name));
+  for (const check of checks) {
+    const job = actionJob(check, pr.repo);
+    if (!job || job.attempt === '1') {
+      if (hasAnalysis && check.name === 'CodeQL' && check.conclusion === 'SUCCESS' &&
+          check.detailsUrl?.toLowerCase().startsWith(`https://github.com/${pr.repo}/runs/`)) continue;
+      first.push(job ? check : {});
+      if (FAILED.has(check.conclusion ?? check.state)) failed.push({ check, job });
+      if (job && !pending.get(job.run)?.expected) pending.delete(job.run);
+      continue;
+    }
+    const expected = pending.get(job.run)?.expected ?? [];
+    expected.push(check.name);
+    pending.set(job.run, { head: pr.headRefOid, expected });
+  }
+  for (const [run, { head, expected = [] }] of pending) {
+    const key = `${pr.repo}/${run}`;
+    if (!offline && !runs.has(key)) {
+      try {
+        runs.set(key, pages(pr.repo, `actions/runs/${run}/jobs?filter=all&per_page=100`).flatMap(page => page.jobs));
+      } catch {
+        gaps.ciJobsUnavailable++;
+        runs.set(key, []);
+      }
+    }
+    const jobs = (offline ? pr.jobs ?? [] : runs.get(key)).filter(j =>
+      String(j.run_id) === run && j.head_sha && j.head_sha === head &&
+      (!j.completed_at || time(j.completed_at) <= window.now));
+    const initial = jobs.filter(j => j.run_attempt === 1);
+    const names = new Set(initial.map(j => j.name));
+    if (!initial.length || expected.some(name => !names.has(name)) || jobs.some(j => !names.has(j.name))) complete = false;
+    first.push(...initial);
+    jobs.sort((a, b) => a.run_attempt - b.run_attempt);
+    for (const j of jobs) {
+      if (j.conclusion !== 'failure') continue;
+      const next = jobs.find(later => later.run_attempt > j.run_attempt && later.name === j.name);
+      const pass = next?.conclusion === 'success';
+      failed.push({ check: { ...j, completedAt: j.completed_at }, job: { run, attempt: j.run_attempt, job: j.id }, pass });
+    }
+  }
+  return { first: complete ? greenChecks(first) : null, final: greenChecks(checks), failed };
+}
+
+function provenFlakes(proofs) {
+  const groups = new Map();
+  for (const { repo, testId, reason, headSha, runId, attempt, jobId } of proofs) {
+    const name = cleanId(testId).replace(/^\.\//, '').replace(/\s+/g, ' ');
+    if (!name || !reason || !/^[a-f\d]{40}$/i.test(headSha) ||
+      ![runId, attempt, jobId].every(id => Number.isSafeInteger(id) && id > 0)) continue;
+    const key = JSON.stringify([repo, name, reason]);
+    if (!groups.has(key)) groups.set(key, { repo, testId: name, reason, executions: new Map() });
+    groups.get(key).executions.set(`${runId}/${attempt}/${jobId}`, { runId, attempt, jobId, headSha,
+      url: `https://github.com/${repo}/actions/runs/${runId}/job/${jobId}` });
+  }
+  return [...groups.values()].filter(g => g.executions.size >= 2).map(g => ({
+    ...g, count: g.executions.size, executions: [...g.executions.values()],
+  })).sort((a, b) => b.count - a.count || order(a.testId, b.testId));
+}
+
+const TEST_BOUNDARY = /\n\s*(?:FAIL(?:ED)?\b|ERROR:|[✖×]|not ok \d+\b|Unhandled (?:Rejection|Errors?)\b|Test Files\b|[⎯─━═=-]{3,})/u;
+
+function ciEvidence(prs, ledger, window, offline, gaps) {
+  const ci = { firstAttemptGreen: 0, firstPassGreen: 0, observed: 0, missingHistory: 0, finalGreen: 0, finalObserved: 0 };
+  const runs = new Map();
+  const proofs = [...ledger.proofs];
   const fromLedger = new Set(ledger.flakes.map(({ repo, pr, testId }) => JSON.stringify([repo, pr, testId])));
   const logs = new Map();
   const found = new Map();
   for (const pr of prs) {
+    const { first, final, failed } = checkHistory(pr, offline, runs, gaps, window);
+    if (final !== null) ci.finalObserved++;
+    if (final) ci.finalGreen++;
+    if (first === null || pr.missingReviews) ci.missingHistory++;
+    else {
+      ci.observed++;
+      if (first) ci.firstAttemptGreen++;
+      if (first && !pr.blocked) ci.firstPassGreen++;
+    }
     const knownIds = new Set([...(ledger.known.get(pr.repo) ?? []), ...(ledger.known.get('*') ?? [])]);
     const patterns = [...knownIds].map(testId => ({
       testId,
       expression: new RegExp(`(?<![\\w./:-])${testId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w./:-])`),
     }));
-    for (const check of pr.failedChecks) {
+    for (const { check, job, pass } of failed) {
       const at = check.completedAt || check.startedAt;
       if (at && !window.inWindow(time(at))) continue;
       const name = cleanId(check.name ?? check.context);
-      const job = actionJob(check, pr.repo);
       const jobKey = job ? JSON.stringify([pr.repo, job.run, job.attempt, job.job]) : `${pr.repo}#${pr.number}:${name}`;
       let log = offline && typeof check.log === 'string' ? check.log : '';
       if (!offline && job) {
         if (!logs.has(jobKey)) {
           try {
-            logs.set(jobKey, github(['run', 'view', job.run, '--repo', pr.repo, '--job', job.job,
-              ...(job.attempt ? ['--attempt', job.attempt] : []), '--log-failed']));
+            logs.set(jobKey, github(['run', 'view', job.run, '--repo', pr.repo, '--job', String(job.job),
+              ...(job.attempt ? ['--attempt', String(job.attempt)] : []), '--log-failed']));
           } catch {
             gaps.ciLogsUnavailable++;
             logs.set(jobKey, '');
           }
         }
         log = logs.get(jobKey);
+      }
+      if (pass) {
+        for (const { testId, file, detail } of logFailures(log)) {
+          if (!file || !testId || file === testId) continue;
+          const entry = detail.split(TEST_BOUNDARY, 1)[0];
+          const message = entry.replace(/^FAILED\s+\S+|^[^\n]*/, '');
+          const reason = /timed? ?out/i.test(message) ? 'timeout' : /assert(?:ion)?|expected/i.test(message) ? 'assertion' : null;
+          proofs.push({ repo: pr.repo, testId, reason, headSha: check.head_sha, runId: check.run_id,
+            attempt: check.run_attempt, jobId: check.id });
+        }
       }
       const ids = evidenceInLogs(log, patterns);
       const markedName = cleanId(name.replace(/^(?:\[(?:flaky|flake)\]|flaky:)\s*|\s*\((?:flaky|flake)\)$/gi, ''));
@@ -316,7 +445,8 @@ function ciFlakes(prs, ledger, window, offline, gaps) {
       }
     }
   }
-  return [...ledger.flakes.map(entry => [entry]), ...found.values()];
+  const sightings = [...ledger.flakes.map(entry => [entry]), ...found.values()];
+  return { ci, topFlakes: provenFlakes(proofs), topFlakeSightings: topFlakes(sightings) };
 }
 
 function topFlakes(occurrences) {
@@ -372,6 +502,72 @@ function inlineComments(prs, window, gaps) {
   });
 }
 
+function reviewHistory(pr, offline, window, gaps) {
+  let { reviews, comments } = pr;
+  if (!offline) {
+    try {
+      if (comments.length >= 100) comments = pages(pr.repo, `issues/${pr.number}/comments?per_page=100`).flat();
+      if (reviews.length >= 100 || reviews.some(r => !r.url && r.state === 'CHANGES_REQUESTED')) {
+        reviews = pages(pr.repo, `pulls/${pr.number}/reviews?per_page=100`).flat();
+      }
+    } catch {
+      gaps.reviewHistoryUnavailable++;
+      pr.missingReviews = true;
+    }
+  }
+  const beforeMerge = row => {
+    const at = row.submittedAt ?? row.submitted_at ?? row.createdAt ?? row.created_at;
+    return !at || time(at) <= Math.min(window.now, time(pr.mergedAt));
+  };
+  return [
+    ...reviews.filter(beforeMerge).map(r => ({
+      ...r, head: r.commit?.oid ?? r.commit_id, url: r.html_url ?? r.url, submittedAt: r.submittedAt ?? r.submitted_at,
+    })),
+    ...comments.filter(beforeMerge).flatMap(c => {
+      const match = c.body?.trim().match(/^Reviewed-SHA:[ \t]*([a-f\d]{7,40})[ \t]*\r?\n\s*VERDICT:[ \t]*(APPROVE|CHANGES)\b/i);
+      if (!match) return [];
+      return [{ head: match[1], state: match[2].toUpperCase() === 'CHANGES' ? 'CHANGES_REQUESTED' : 'APPROVED',
+        body: c.body, url: c.html_url ?? c.url, submittedAt: c.createdAt ?? c.created_at }];
+    }),
+  ];
+}
+
+function* blockingFindings(body) {
+  const lines = (body ?? '').split(/\r?\n/);
+  const heading = lines.findIndex(line => /^\s*(?:#+\s*)?\**(?:blocking )?findings\b/i.test(line));
+  for (const line of lines.slice(heading + 1)) {
+    if (/^\s*(?:#+\s+|\**(?:(?:non[- ]blocking )?notes?|verification|tests? run)\b)/i.test(line)) break;
+    const item = line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '');
+    if (heading < 0 && item === line) continue;
+    if (/^\s*(?:non[- ]blocking|notes?\b)|(?:→|->)\s*note\b/i.test(item)) continue;
+    const location = line.match(/([\w.-]+(?:\/[\w.-]+)*\.[a-z]+):\d+(?::\d+)?/i);
+    const defect = (location ? item.replace(location[0], '') : item).replace(/^[\s`/:*-]*/, '')
+      .split(/→|->| \/ /, 1)[0].toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const causes = Object.keys(CHURN).filter(cause => CHURN[cause][1].test(defect));
+    if (defect && (location || causes.length)) yield { family: (location?.[1] ?? causes[0]) + '#' + defect, causes };
+  }
+}
+
+function blockingRounds(pr) {
+  const rounds = new Map();
+  const heads = pr.reviews.map(r => r.head?.toLowerCase()).filter(Boolean);
+  for (const review of pr.reviews) {
+    if (review.state !== 'CHANGES_REQUESTED') continue;
+    const sha = review.head?.toLowerCase() ?? review.body?.match(/^Reviewed-SHA:\s*([a-f\d]{7,40})\b/im)?.[1].toLowerCase();
+    const head = sha ? heads.find(h => h.startsWith(sha) && h.length === 40) ?? sha : review;
+    if (!rounds.has(head)) rounds.set(head, { urls: new Set(), families: new Map(), causes: new Set() });
+    const round = rounds.get(head);
+    const url = review.url ?? pr.url;
+    round.urls.add(url);
+    for (const { family, causes } of blockingFindings(review.body)) {
+      for (const cause of causes) round.causes.add(cause);
+      if (!round.families.has(family)) round.families.set(family, new Set());
+      round.families.get(family).add(url);
+    }
+  }
+  return [...rounds.values()];
+}
+
 function reviewChurn(prs, handoffsDir, window, offline, gaps) {
   const counts = Object.entries(CHURN).map(([cause, [label]]) => ({ cause, label, count: 0 }));
   const patterns = Object.values(CHURN).map(([, pattern]) => pattern);
@@ -381,12 +577,41 @@ function reviewChurn(prs, handoffsDir, window, offline, gaps) {
       if (pattern.test(text)) counts[index].count++;
     }
   }
+  const repeatBlockers = [];
+  const premiseStops = [];
+  const findings = new Map();
   let reviewFixRounds = 0;
+  let approvedPrs = 0;
   for (const pr of prs) {
+    pr.reviews = reviewHistory(pr, offline, window, gaps);
+    if (pr.reviews.some(r => r.state === 'APPROVED')) approvedPrs++;
     for (const review of pr.reviews) {
-      if (review.submittedAt && !window.inWindow(time(review.submittedAt))) continue;
-      if (review.state === 'CHANGES_REQUESTED') reviewFixRounds++;
+      if (review.state !== 'COMMENTED' || (review.submittedAt && !window.inWindow(time(review.submittedAt)))) continue;
       count(review.body);
+    }
+    const rounds = blockingRounds(pr);
+    pr.blocked = rounds.length > 0;
+    reviewFixRounds += rounds.length;
+    const key = `${pr.repo}#${pr.number}`;
+    if (rounds.length >= 2) repeatBlockers.push({ pr: key, rounds: rounds.length, urls: rounds.flatMap(r => [...r.urls]) });
+    const byFamily = new Map();
+    for (const round of rounds) {
+      for (const entry of counts) if (round.causes.has(entry.cause)) entry.count++;
+      for (const [family, urls] of round.families) {
+        if (!byFamily.has(family)) byFamily.set(family, []);
+        byFamily.get(family).push([...urls]);
+      }
+    }
+    for (const [family, hits] of byFamily) {
+      const urls = hits.flat();
+      if (hits.length >= 3) {
+        premiseStops.push({ pr: key, family: family.split('#')[0], urls });
+        continue;
+      }
+      if (!findings.has(family)) findings.set(family, { family, count: 0, urls: [] });
+      const finding = findings.get(family);
+      finding.count += hits.length;
+      finding.urls.push(...urls);
     }
     for (const comment of pr.reviewComments ?? []) {
       if (!comment.createdAt || window.inWindow(time(comment.createdAt))) count(comment.body);
@@ -405,7 +630,8 @@ function reviewChurn(prs, handoffsDir, window, offline, gaps) {
   }
   return {
     topChurnCauses: ranked(counts.filter(entry => entry.count > 0), 'cause'),
-    reviewFixRounds, handoffFixRoundMentions, handoffEjectionMentions,
+    reviewFixRounds, approvedPrs, repeatBlockers, premiseStops, findings: [...findings.values()],
+    handoffFixRoundMentions, handoffEjectionMentions,
   };
 }
 
@@ -417,28 +643,49 @@ function card({ id, category, title, current, fix }) {
   };
 }
 
-function proposals(flakes, churn) {
-  const flakeCards = flakes.map(({ testId, count }) => ({
-    id: `flake-${createHash('sha256').update(testId).digest('hex').slice(0, 16)}`,
-    category: 'CI reliability', title: `Stabilize ${testId}`,
-    current: `${testId} appeared in ${count} flake sightings.`,
-    fix: 'Reproduce the named test or check on the same revision, fix the nondeterministic condition, and verify it in repeated CI runs.',
+function proposals(flakes, findings) {
+  const candidates = flakes.map(({ repo, testId, count, reason, executions }) => ({
+    id: `flake-${createHash('sha256').update(JSON.stringify([repo, testId, reason])).digest('hex').slice(0, 16)}`,
+    category: 'CI reliability', title: `Stabilize ${testId} (${reason})`, count,
+    current: `${count} independent executions. ${executions.map(e => e.url).join(' ')}`,
+    fix: 'Reproduce the failure on the same revision, fix the nondeterministic condition, and verify it in repeated CI runs.',
   }));
-  const churnCards = churn.map(({ cause, label, count }) => ({
-    id: cause.replaceAll('_', '-'), category: 'Review churn', title: label,
-    current: `${count} review or handoff mentions covered this issue.`, fix: CHURN[cause][2],
-  }));
-  const evidence = [
-    ...flakeCards.slice(0, 1), ...churnCards.slice(0, 2), ...flakeCards.slice(1), ...churnCards.slice(2),
-  ];
-  const fallback = [
-    ['capture-first-run', 'Capture first-run CI results', 'Record each PR’s first CI conclusion before reruns or later commits replace it.'],
-    ['capture-review-rounds', 'Tag review fix rounds', 'Add one cause tag to each requested-changes review round in the next weekly handoff.'],
-    ['capture-ejections', 'Link merge-queue ejections to failed checks', 'Record the failing check and run link for each ejection in the next weekly handoff.'],
-  ].map(([id, title, fix]) => ({
-    id, title, fix, category: 'Measurement', current: 'This window had too few ranked findings to support another targeted fix.',
-  }));
-  return [...evidence, ...fallback].slice(0, 3).map(card);
+  for (const { family, count, urls } of findings) {
+    const [path, defect] = family.split('#');
+    const cause = Object.values(CHURN).find(([, pattern]) => pattern.test(defect));
+    candidates.push({
+      id: `path-${createHash('sha256').update(family).digest('hex').slice(0, 16)}`,
+      category: 'Review churn', count,
+      title: cause?.[0] ?? `Review ${path}`,
+      current: `${count} blocking ${count === 1 ? 'round' : 'rounds'}. ${urls.join(' ')}`,
+      fix: cause?.[2] ?? 'Reproduce the reported defect and cover the failing path with a regression test.',
+    });
+  }
+  return candidates.sort((a, b) => b.count - a.count || order(a.id, b.id)).slice(0, 5).map(card);
+}
+
+function closedMilestones(prs, repos, window, offline, gaps) {
+  const closed = new Map();
+  function collect(repo, milestone) {
+    const at = milestone?.closedAt ?? milestone?.closed_at;
+    if (milestone?.state?.toLowerCase() !== 'closed' || !milestone.title || !Number.isFinite(time(at))) return;
+    const key = `${repo}#${milestone.number}`;
+    if (!closed.has(key) || time(at) < time(closed.get(key).closedAt)) {
+      closed.set(key, { repo, number: milestone.number, title: milestone.title, closedAt: at });
+    }
+  }
+  if (offline) {
+    for (const pr of prs) collect(pr.repo, pr.milestone);
+  } else {
+    for (const repo of repos) {
+      try {
+        for (const milestone of pages(repo, 'milestones?state=closed&per_page=100').flat()) collect(repo, milestone);
+      } catch {
+        gaps.milestonesUnavailable++;
+      }
+    }
+  }
+  return [...closed.values()].filter(m => window.inWindow(time(m.closedAt)));
 }
 
 // K9: a valid receipt names both families and gives a reason when they match or are unknown.
@@ -515,21 +762,23 @@ function scorecard(values, window) {
   const repos = list(values.repos).map(repo => repo.toLowerCase());
   if (repos.some(repo => !REPO.test(repo))) throw Error('--repos must contain owner/repo names');
   const offline = Boolean(values['prs-fixture']);
-  const gaps = { prListsAtLimit: 0, ciLogsUnavailable: 0, inlineReviewsUnavailable: 0 };
+  const gaps = { prListsAtLimit: 0, ciLogsUnavailable: 0, inlineReviewsUnavailable: 0,
+    ciJobsUnavailable: 0, reviewHistoryUnavailable: 0, milestonesUnavailable: 0 };
   const prs = mergedPulls(pullRows(values, [...new Set(repos)], gaps, window), window);
   const durations = prs.map(pr => pr.minutes).sort((a, b) => a - b);
   const count = durations.length;
   const median = count ? (durations[Math.floor((count - 1) / 2)] + durations[Math.floor(count / 2)]) / 2 : null;
-  const clean = prs.filter(pr => !pr.failedChecks.length && !pr.reviews.some(review => review.state === 'CHANGES_REQUESTED')).length;
   const ledger = ledgerEvents(list(values.ledgers), window);
-  const flakes = topFlakes(ciFlakes(prs, ledger, window, offline, gaps));
-  const review = reviewChurn(prs, values['handoffs-dir'], window, offline, gaps);
-
+  const { findings, ...review } = reviewChurn(prs, values['handoffs-dir'], window, offline, gaps);
+  const evidence = ciEvidence(prs, ledger, window, offline, gaps);
+  const { ci } = evidence;
   return {
     window: { start: iso(window.start), end: iso(window.now) },
-    mergedPrs: count, medianPrMinutes: median, firstPassCiGreenPct: count ? clean * 100 / count : null,
+    mergedPrs: count, medianPrMinutes: median,
+    firstPassCiGreenPct: ci.observed ? ci.firstPassGreen * 100 / ci.observed : null,
     mergeQueueReEnqueues: ledger.reEnqueues,
-    topFlakes: flakes, ...review, gaps, proposedFixes: proposals(flakes, review.topChurnCauses),
+    ...evidence, ...review, gaps, proposedFixes: proposals(evidence.topFlakes, findings),
+    milestoneCloses: closedMilestones(prs, repos, window, offline, gaps),
     spend: spend(values, window, count, offline),
     reviewReceipts: reviewReceipts(prs),
     testStrength: testStrength(prs),
@@ -546,6 +795,9 @@ function markdown(data, date) {
   const gaps = [
     data.gaps.prListsAtLimit && `${data.gaps.prListsAtLimit} PR lists reached the ${PR_LIMIT}-row limit`,
     data.gaps.ciLogsUnavailable && `${data.gaps.ciLogsUnavailable} failed job logs unavailable`,
+    data.gaps.ciJobsUnavailable && `${data.gaps.ciJobsUnavailable} workflow job histories unavailable`,
+    data.gaps.reviewHistoryUnavailable && `${data.gaps.reviewHistoryUnavailable} incomplete PR review histories`,
+    data.gaps.milestonesUnavailable && `${data.gaps.milestonesUnavailable} repositories missing milestone history`,
     data.gaps.inlineReviewsUnavailable && `${data.gaps.inlineReviewsUnavailable} repositories missing inline review comments`,
   ].filter(Boolean);
   return [
@@ -553,12 +805,16 @@ function markdown(data, date) {
     `Window ${data.window.start} to ${data.window.end}.`, '',
     `- **Merged PRs** ${data.mergedPrs}`,
     `- **Median PR time to live** ${number(data.medianPrMinutes)}${data.medianPrMinutes === null ? '' : ' minutes'}`,
-    `- **First-pass CI green** ${number(data.firstPassCiGreenPct)}${data.firstPassCiGreenPct === null ? '' : '%'} (final checks and review history)`,
+    `- **First-pass CI green** ${number(data.firstPassCiGreenPct)}${data.firstPassCiGreenPct === null ? '' : '%'} (${data.ci.firstPassGreen}/${data.ci.observed} after review) · **Missing history** ${data.ci.missingHistory}/${data.mergedPrs}`,
+    `- **First attempt CI green** ${data.ci.firstAttemptGreen}/${data.ci.observed} · **Final green** ${data.ci.finalGreen}/${data.ci.finalObserved} observed`,
     `- **Merge-queue re-enqueues** ${data.mergeQueueReEnqueues} recorded, with ${data.handoffEjectionMentions} ejection or re-enqueue mentions in handoffs`,
-    `- **Review fix rounds** ${data.reviewFixRounds} requested-changes reviews and ${data.handoffFixRoundMentions} handoff mentions`,
+    `- **Review fix rounds** ${data.reviewFixRounds} blocking heads · ${data.approvedPrs} PRs with approval · ${data.handoffFixRoundMentions} handoff mentions`,
+    ...data.repeatBlockers.map(r => `- **Repeat blocker** ${r.pr} · ${r.rounds} rounds · ${r.urls.join(' ')}`),
+    ...data.premiseStops.map(r => `- **Stop patching** ${r.pr} · ${markdownText(r.family)} · Ask the coordinator to revisit the premise.`),
+    ...data.milestoneCloses.map(m => `- **Milestone closed** ${m.repo} · ${markdownText(m.title)} · ${m.closedAt}`),
     ...(gaps.length ? [`- **Coverage gaps** ${gaps.join(', ')}`] : []), '',
-    '## Top flakes', '',
-    ...listOrNone(data.topFlakes.map(({ testId, count }) => `${markdownText(testId)} · ${count}`)), '',
+    '## Proven flakes', '',
+    ...listOrNone(data.topFlakes.map(({ testId, count, reason, executions }) => `${markdownText(testId)} · ${markdownText(reason)} · ${count} · ${executions.map(e => e.url).join(' ')}`)), '',
     '## Top review-churn causes', '',
     ...listOrNone(data.topChurnCauses.map(({ label, count }) => `${label} · ${count}`)), '',
     '## All-model spend', '', ...spendLines(data.spend, number), '',
@@ -566,7 +822,7 @@ function markdown(data, date) {
     '## Test-strength (advisory)', '', ...strengthLines(data.testStrength), '',
     '## Repository settings', '', ...settingsLines(data.settingsHealth), '',
     '## Monday decisions', '',
-    ...data.proposedFixes.map(({ title, summary }, i) => `${i + 1}. **${markdownText(title)}.** ${summary}`), '',
+    ...data.proposedFixes.map(({ title, summary, comparison }, i) => `${i + 1}. **${markdownText(title)}.** ${summary} ${comparison[0].text}`), '',
   ].join('\n');
 }
 
@@ -637,7 +893,7 @@ function main() {
   const summary = `scorecard-${date}.md`;
   const batch = {
     title: `Weekly AI Factory Scorecard · ${date}`,
-    description: `Review three proposed fixes from the audit through ${data.window.end}. See ${summary} for the weekly measures.`,
+    description: `The audit through ${data.window.end} found ${data.proposedFixes.length} proposed ${data.proposedFixes.length === 1 ? 'fix' : 'fixes'}. See ${summary} for the weekly measures.`,
     items: data.proposedFixes,
   };
   privateDirectory(dir, values['allow-repo']);
