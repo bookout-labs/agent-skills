@@ -244,11 +244,64 @@ test('a green final head retains an earlier CI failure and excludes a missing in
   assert.deepEqual(data.ci, { firstAttemptGreen: 1, firstPassGreen: 1, observed: 2, missingHistory: 1, finalGreen: 3, finalObserved: 3 });
 });
 
+test('dynamic CodeQL history on the PR ref counts earlier failures and reports missing runs', () => {
+  const bin = join(root, 'dynamic');
+  mkdirSync(bin);
+  const analysis = { ...green, workflowName: 'CodeQL', name: 'Analyze (javascript)', detailsUrl: jobUrl(2, 1, 21) };
+  const rows = [21, 22, 23].map(number => pull(number, now, 60, {
+    headRefName: 'topic-' + number, headRefOid: sha('b'), statusCheckRollup: [green, analysis],
+  }));
+  const current = { id: 2, head_sha: sha('b'), event: 'dynamic', pull_requests: [] };
+  const earlier = { ...current, id: 3, head_sha: sha('a') };
+  const runs = (...workflow_runs) => JSON.stringify([{ total_count: workflow_runs.length, workflow_runs }]);
+  const jobs = [{ jobs: [{ ...job(3, 1, 'failure'), name: analysis.name }] }];
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh
+case "$*" in
+  pr*) echo '${JSON.stringify(rows)}' ;;
+  *branch=topic-*) echo '${runs({ id: 1, head_sha: sha('b') })}' ;;
+  *branch=refs%2Fpull%2F21%2Fhead*) echo '${runs(earlier, current)}' ;;
+  *branch=refs%2Fpull%2F22%2Fhead*) exit 1 ;;
+  *branch=refs%2Fpull%2F23%2Fhead*) echo '${runs(current)}' ;;
+  */actions/runs/3/jobs*) echo '${JSON.stringify(jobs)}' ;;
+  *) echo '[[]]' ;;
+esac`, { mode: 0o700 });
+  const data = JSON.parse(success(audit(join(root, 'dynamic-output'),
+    ['--repos', repo, '--claude-dir', bin, '--codex-dir', bin], null, { env: { ...env, PATH: bin + ':' + env.PATH } })));
+  assert.deepEqual(data.ci, { firstAttemptGreen: 1, firstPassGreen: 1, observed: 2, missingHistory: 1, finalGreen: 3, finalObserved: 3 });
+  assert.equal(data.gaps.ciJobsUnavailable, 1);
+});
+
 test('a timeout belongs only to its named test in each recovered job', () => {
   const log = 'FAIL grid.test.ts > sorts rows\nTypeError: invalid row\nFAIL grid.test.ts > opens row\nTimeoutError: waiting';
   const data = sample('adjacent', [rerun(1, log), rerun(2, log)]);
   assert.deepEqual(data.topFlakes.map(f => [f.testId, f.reason, f.count]), [['grid.test.ts > opens row', 'timeout', 2]]);
   assert.equal(data.proposedFixes.length, 1);
+});
+
+test('Vitest runner sections cannot prove a timeout for a named TypeError', () => {
+  const sections = ['Unhandled Rejection', 'Unhandled Errors', 'Test Files  1 failed', '⎯⎯⎯⎯⎯⎯⎯⎯'];
+  const log = sections.map((section, i) =>
+    `FAIL grid.test.ts > sorts rows ${i}\nTypeError: invalid row\n ${section}\nTimeoutError: waiting`).join('\n');
+  const data = sample('unhandled', [rerun(1, log), rerun(2, log)]);
+  assert.deepEqual(data.topFlakes.map(f => f.testId), []);
+  assert.deepEqual(data.proposedFixes, []);
+});
+
+test('three validation defects share a churn category without stopping distinct fixes', () => {
+  const comments = ['empty sort key', 'negative page size', 'duplicate row IDs'].map((input, i) =>
+    verdict('abc'[i], 'CHANGES', `1. \`src/grid.ts:${11 + i}\` / missing validation for ${input} / every run / wrong rows → fix`));
+  const data = sample('validation', [pull(1, now, 60, { comments })]);
+  assert.deepEqual(data.premiseStops, []);
+  assert.equal(new Set(data.proposedFixes.map(f => f.id)).size, 3);
+  assert.deepEqual(data.topChurnCauses.map(c => [c.cause, c.count]), [['missing_edge_case_validation', 3]]);
+});
+
+test('only finding items count between a plain verdict and its tests run footer', () => {
+  const comments = [verdict('a', 'CHANGES',
+    'Lint passed.\n1. src/grid.ts:11 stale rows → fix\nTests run: timeout cases passed.\n- selector drift tests passed.')];
+  const data = sample('plain-list', [pull(1, now, 60, { comments })]);
+  assert.deepEqual(data.proposedFixes.map(f => f.title), ['Review src/grid.ts']);
+  assert.deepEqual(data.topChurnCauses, []);
 });
 
 test('distinct defects in one file rank separately across three heads', () => {
@@ -590,6 +643,7 @@ test('live GitHub path lists PRs, reads failed logs and includes in-window inlin
     "if (args[0] === 'pr') process.stdout.write(fs.readFileSync(process.env.MOCK_FIXTURE));",
     "else if (args[0] === 'run') console.log('flaky check: sample-ui');",
     "else if (args.at(-1).includes('branch=unavailable')) process.exit(1);",
+    "else if (args.at(-1).includes('branch=refs%2Fpull%2F')) console.log('[{\"workflow_runs\":[]}]');",
     "else if (args.at(-1).includes('branch=sample')) console.log(" +
       JSON.stringify(JSON.stringify([{ workflow_runs: [{ id: 111, head_sha: sha('a'), pull_requests: [{ number: 11 }] }] }])) + ");",
     "else if (args.at(-1).includes('branch=topic%2Fgrid')) console.log(" +
