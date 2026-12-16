@@ -290,15 +290,21 @@ function greenChecks(checks) {
 function pullRuns(pr, offline, gaps) {
   if (offline) return new Map((pr.jobs ?? []).map(j => [String(j.run_id), { head: j.head_sha }]));
   try {
-    const branch = encodeURIComponent(pr.headRefName);
     const range = encodeURIComponent(pr.createdAt + '..' + pr.mergedAt);
-    const history = pages(pr.repo, `actions/runs?branch=${branch}&created=${range}&per_page=100`);
-    const runs = history.flatMap(page => page.workflow_runs);
-    if (!runs.length || runs.length < history[0].total_count) return null;
-    return new Map(runs.filter(run => run.pull_requests?.length
-      ? run.pull_requests.some(pull => pull.number === pr.number)
-      : run.event === 'pull_request' || run.event === 'push' || run.head_sha === pr.headRefOid)
-      .map(run => [String(run.id), { head: run.head_sha }]));
+    const pullRef = `refs/pull/${pr.number}/head`;
+    const runs = new Map();
+    for (const ref of [pr.headRefName, pullRef]) {
+      const history = pages(pr.repo, `actions/runs?branch=${encodeURIComponent(ref)}&created=${range}&per_page=100`);
+      const rows = history.flatMap(page => page.workflow_runs);
+      if (rows.length < history[0].total_count) return null;
+      for (const run of rows) {
+        const matches = run.pull_requests?.length
+          ? run.pull_requests.some(pull => pull.number === pr.number)
+          : ref === pullRef || run.event === 'pull_request' || run.event === 'push' || run.head_sha === pr.headRefOid;
+        if (matches) runs.set(String(run.id), { head: run.head_sha });
+      }
+    }
+    return runs;
   } catch {
     gaps.ciJobsUnavailable++;
     return null;
@@ -310,7 +316,10 @@ function checkHistory(pr, offline, runs, gaps, window) {
   const failed = [];
   const checks = pr.statusCheckRollup ?? [];
   const pending = pullRuns(pr, offline, gaps) ?? new Map();
-  let complete = offline || pending.size > 0;
+  let complete = offline || (pending.size > 0 && checks.every(check => {
+    const job = actionJob(check, pr.repo);
+    return !job || pending.has(job.run);
+  }));
   const hasAnalysis = checks.some(c => actionJob(c, pr.repo) &&
     /^CodeQL\b|^Analyze(?: \(|$)/i.test(c.workflowName || c.name));
   for (const check of checks) {
@@ -371,6 +380,8 @@ function provenFlakes(proofs) {
   })).sort((a, b) => b.count - a.count || order(a.testId, b.testId));
 }
 
+const TEST_BOUNDARY = /\n\s*(?:FAIL(?:ED)?\b|ERROR:|[✖×]|not ok \d+\b|Unhandled (?:Rejection|Errors?)\b|Test Files\b|[⎯─━═=-]{3,})/u;
+
 function ciEvidence(prs, ledger, window, offline, gaps) {
   const ci = { firstAttemptGreen: 0, firstPassGreen: 0, observed: 0, missingHistory: 0, finalGreen: 0, finalObserved: 0 };
   const runs = new Map();
@@ -414,7 +425,7 @@ function ciEvidence(prs, ledger, window, offline, gaps) {
       if (pass) {
         for (const { testId, file, detail } of logFailures(log)) {
           if (!file || !testId || file === testId) continue;
-          const entry = detail.split(/\n\s*(?:(?:--- )?FAIL(?:ED)?\b|ERROR:|[✖×]|not ok \d+\b)/u, 1)[0];
+          const entry = detail.split(TEST_BOUNDARY, 1)[0];
           const message = entry.replace(/^FAILED\s+\S+|^[^\n]*/, '');
           const reason = /timed? ?out/i.test(message) ? 'timeout' : /assert(?:ion)?|expected/i.test(message) ? 'assertion' : null;
           proofs.push({ repo: pr.repo, testId, reason, headSha: check.head_sha, runId: check.run_id,
@@ -521,22 +532,20 @@ function reviewHistory(pr, offline, window, gaps) {
   ];
 }
 
-function blockingFamilies(body) {
-  const families = new Set();
+function* blockingFindings(body) {
   const lines = (body ?? '').split(/\r?\n/);
   const heading = lines.findIndex(line => /^\s*(?:#+\s*)?\**(?:blocking )?findings\b/i.test(line));
-  for (const line of lines.slice(Math.max(0, heading))) {
-    if (/^\s*(?:#+\s*)?\**(?:(?:non[- ]blocking )?notes?|verification)\b/i.test(line)) break;
-    if (/^\s*(?:[-*]|\d+[.)])?\s*(?:non[- ]blocking|notes?\b)|(?:→|->)\s*note\b/i.test(line)) continue;
-    const causes = Object.keys(CHURN).filter(cause => CHURN[cause][1].test(line));
-    for (const cause of causes) families.add(cause);
+  for (const line of lines.slice(heading + 1)) {
+    if (/^\s*(?:#+\s+|\**(?:(?:non[- ]blocking )?notes?|verification|tests? run)\b)/i.test(line)) break;
+    const item = line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '');
+    if (heading < 0 && item === line) continue;
+    if (/^\s*(?:non[- ]blocking|notes?\b)|(?:→|->)\s*note\b/i.test(item)) continue;
     const location = line.match(/([\w.-]+(?:\/[\w.-]+)*\.[a-z]+):\d+(?::\d+)?/i);
-    if (!location || causes.length) continue;
-    const defect = line.replace(location[0], '').replace(/^\s*(?:[-*]|\d+[.)])?[\s`/:*-]*/, '')
+    const defect = (location ? item.replace(location[0], '') : item).replace(/^[\s`/:*-]*/, '')
       .split(/→|->| \/ /, 1)[0].toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    if (defect) families.add(location[1] + '#' + defect);
+    const causes = Object.keys(CHURN).filter(cause => CHURN[cause][1].test(defect));
+    if (defect && (location || causes.length)) yield { family: (location?.[1] ?? causes[0]) + '#' + defect, causes };
   }
-  return families;
 }
 
 function blockingRounds(pr) {
@@ -546,11 +555,12 @@ function blockingRounds(pr) {
     if (review.state !== 'CHANGES_REQUESTED') continue;
     const sha = review.head?.toLowerCase() ?? review.body?.match(/^Reviewed-SHA:\s*([a-f\d]{7,40})\b/im)?.[1].toLowerCase();
     const head = sha ? heads.find(h => h.startsWith(sha) && h.length === 40) ?? sha : review;
-    if (!rounds.has(head)) rounds.set(head, { urls: new Set(), families: new Map() });
+    if (!rounds.has(head)) rounds.set(head, { urls: new Set(), families: new Map(), causes: new Set() });
     const round = rounds.get(head);
     const url = review.url ?? pr.url;
     round.urls.add(url);
-    for (const family of blockingFamilies(review.body)) {
+    for (const { family, causes } of blockingFindings(review.body)) {
+      for (const cause of causes) round.causes.add(cause);
       if (!round.families.has(family)) round.families.set(family, new Set());
       round.families.get(family).add(url);
     }
@@ -586,14 +596,13 @@ function reviewChurn(prs, handoffsDir, window, offline, gaps) {
     if (rounds.length >= 2) repeatBlockers.push({ pr: key, rounds: rounds.length, urls: rounds.flatMap(r => [...r.urls]) });
     const byFamily = new Map();
     for (const round of rounds) {
+      for (const entry of counts) if (round.causes.has(entry.cause)) entry.count++;
       for (const [family, urls] of round.families) {
         if (!byFamily.has(family)) byFamily.set(family, []);
         byFamily.get(family).push([...urls]);
       }
     }
     for (const [family, hits] of byFamily) {
-      const cause = counts.find(c => c.cause === family);
-      if (cause) cause.count += hits.length;
       const urls = hits.flat();
       if (hits.length >= 3) {
         premiseStops.push({ pr: key, family: family.split('#')[0], urls });
@@ -642,11 +651,12 @@ function proposals(flakes, findings) {
     fix: 'Reproduce the failure on the same revision, fix the nondeterministic condition, and verify it in repeated CI runs.',
   }));
   for (const { family, count, urls } of findings) {
-    const cause = CHURN[family];
+    const [path, defect] = family.split('#');
+    const cause = Object.values(CHURN).find(([, pattern]) => pattern.test(defect));
     candidates.push({
-      id: cause ? family.replaceAll('_', '-') : `path-${createHash('sha256').update(family).digest('hex').slice(0, 16)}`,
+      id: `path-${createHash('sha256').update(family).digest('hex').slice(0, 16)}`,
       category: 'Review churn', count,
-      title: cause?.[0] ?? `Review ${family.split('#')[0]}`,
+      title: cause?.[0] ?? `Review ${path}`,
       current: `${count} blocking ${count === 1 ? 'round' : 'rounds'}. ${urls.join(' ')}`,
       fix: cause?.[2] ?? 'Reproduce the reported defect and cover the failing path with a regression test.',
     });

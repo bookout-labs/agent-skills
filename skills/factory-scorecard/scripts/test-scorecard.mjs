@@ -83,7 +83,7 @@ const pulls = [
   }),
   pull(13, '2030-01-12T20:00:00Z', 120, {
     reviews: [
-      { state: 'CHANGES_REQUESTED', submittedAt: middle, body: `Schema mismatch for ${prefix}.` },
+      { state: 'CHANGES_REQUESTED', submittedAt: middle, body: `- Schema mismatch for ${prefix}.` },
       { state: 'APPROVED', submittedAt: now, body: 'Approved' },
       { state: 'COMMENTED', submittedAt: beforeWindow, body: 'edge case, lint, timeout' },
     ],
@@ -193,10 +193,10 @@ test('50 green rollups include 31 blocking heads on 25 PRs, four repeats and app
 });
 
 test('one head unifies formal and conversation findings and keeps distinct families and links', () => {
-  const formal = { state: 'CHANGES_REQUESTED', commit: { oid: sha('a') }, body: 'src/form.ts:5 schema mismatch',
+  const formal = { state: 'CHANGES_REQUESTED', commit: { oid: sha('a') }, body: '## Findings\nsrc/form.ts:5 schema mismatch',
     url: `https://github.com/${repo}/pull/1#pullrequestreview-1` };
   const comments = [verdict('a', 'CHANGES', '1. src/form.ts:3 schema mismatch\n2. missing validation\n3. lint → note'),
-    verdict('b', 'CHANGES', 'missing validation'), verdict('c', 'CHANGES', 'scope creep')];
+    verdict('b', 'CHANGES', '- missing validation'), verdict('c', 'CHANGES', '* scope creep')];
   const data = sample('duplicates', [pull(1, now, 60, { reviews: [formal], comments, statusCheckRollup: [green] })]);
   assert.equal(data.reviewFixRounds, 3);
   assert.equal(data.firstPassCiGreenPct, 0);
@@ -248,7 +248,7 @@ test('dynamic CodeQL history on the PR ref counts earlier failures and reports m
   const bin = join(root, 'dynamic');
   mkdirSync(bin);
   const analysis = { ...green, workflowName: 'CodeQL', name: 'Analyze (javascript)', detailsUrl: jobUrl(2, 1, 21) };
-  const rows = [21, 22, 23].map(number => pull(number, now, 60, {
+  const rows = [21, 22, 23, 24].map(number => pull(number, now, 60, {
     headRefName: 'topic-' + number, headRefOid: sha('b'), statusCheckRollup: [green, analysis],
   }));
   const current = { id: 2, head_sha: sha('b'), event: 'dynamic', pull_requests: [] };
@@ -262,12 +262,13 @@ case "$*" in
   *branch=refs%2Fpull%2F21%2Fhead*) echo '${runs(earlier, current)}' ;;
   *branch=refs%2Fpull%2F22%2Fhead*) exit 1 ;;
   *branch=refs%2Fpull%2F23%2Fhead*) echo '${runs(current)}' ;;
+  *branch=refs%2Fpull%2F24%2Fhead*) echo '${runs()}' ;;
   */actions/runs/3/jobs*) echo '${JSON.stringify(jobs)}' ;;
   *) echo '[[]]' ;;
 esac`, { mode: 0o700 });
   const data = JSON.parse(success(audit(join(root, 'dynamic-output'),
     ['--repos', repo, '--claude-dir', bin, '--codex-dir', bin], null, { env: { ...env, PATH: bin + ':' + env.PATH } })));
-  assert.deepEqual(data.ci, { firstAttemptGreen: 1, firstPassGreen: 1, observed: 2, missingHistory: 1, finalGreen: 3, finalObserved: 3 });
+  assert.deepEqual(data.ci, { firstAttemptGreen: 1, firstPassGreen: 1, observed: 2, missingHistory: 2, finalGreen: 4, finalObserved: 4 });
   assert.equal(data.gaps.ciJobsUnavailable, 1);
 });
 
@@ -301,6 +302,14 @@ test('only finding items count between a plain verdict and its tests run footer'
     'Lint passed.\n1. src/grid.ts:11 stale rows → fix\nTests run: timeout cases passed.\n- selector drift tests passed.')];
   const data = sample('plain-list', [pull(1, now, 60, { comments })]);
   assert.deepEqual(data.proposedFixes.map(f => f.title), ['Review src/grid.ts']);
+  assert.deepEqual(data.topChurnCauses, []);
+});
+
+test('plain verdict prose blocks a head without proposing any fixes', () => {
+  const comments = [verdict('a', 'CHANGES', 'Lint passed. No timeout failures.')];
+  const data = sample('prose', [pull(1, now, 60, { comments })]);
+  assert.equal(data.reviewFixRounds, 1);
+  assert.deepEqual(data.proposedFixes, []);
   assert.deepEqual(data.topChurnCauses, []);
 });
 
@@ -378,8 +387,8 @@ test('three reports of the same defect stop that fix even when the line moves', 
 test('a named milestone closes once and ranks at most five demonstrated fixes without handoff padding', () => {
   const milestone = { number: 7, title: 'Synthetic rollout', state: 'CLOSED', closedAt: middle };
   const causes = ['lint', 'missing validation', 'schema mismatch', 'scope creep', 'selector drift', 'timeout'];
-  const rows = causes.map((cause, i) => pull(i + 1, now, 10, { milestone, comments: [verdict('a', 'CHANGES', cause, i + 1)] }));
-  rows.push(pull(7, now, 10, { milestone: { ...milestone, closedAt: now }, comments: [verdict('b', 'CHANGES', 'lint', 7)] }),
+  const rows = causes.map((cause, i) => pull(i + 1, now, 10, { milestone, comments: [verdict('a', 'CHANGES', '- ' + cause, i + 1)] }));
+  rows.push(pull(7, now, 10, { milestone: { ...milestone, closedAt: now }, comments: [verdict('b', 'CHANGES', '- lint', 7)] }),
     pull(8, now, 10, { milestone: { ...milestone, number: 8, state: 'OPEN' } }),
     pull(9, now, 10, { milestone: { ...milestone, number: 9, closedAt: beforeWindow } }));
   const data = sample('milestone', rows.slice().reverse(), ['--handoffs-dir', handoffs]);
@@ -630,7 +639,7 @@ test('live GitHub path lists PRs, reads failed logs and includes in-window inlin
   const url = `https://github.com/${repo}/actions/runs/111/attempts/2/job/222`;
   const context = { conclusion: 'SUCCESS', name: 'test', detailsUrl: url, completedAt: middle };
   put(githubFixture, [
-    pull(11, now, 18, { headRefName: 'sample', headRefOid: sha('a'), comments: [verdict('a', 'CHANGES', 'lint', 11)], statusCheckRollup: [context] }),
+    pull(11, now, 18, { headRefName: 'sample', headRefOid: sha('a'), comments: [verdict('a', 'CHANGES', '- lint', 11)], statusCheckRollup: [context] }),
     pull(12, afterWindow, 19),
     ...['topic/grid', 'unavailable'].map((headRefName, i) =>
       pull(13 + i, now, 18, { headRefName, headRefOid: sha('b'), statusCheckRollup: [green] })),
