@@ -180,6 +180,8 @@ test('50 green rollups include 31 blocking heads on 25 PRs, four repeats and app
   const data = sample('benchmark', rows);
   assert.equal(data.firstPassCiGreenPct, 50);
   assert.equal(data.ci.finalGreen, 50);
+  assert.equal(data.ci.firstAttemptGreen, 50);
+  assert.equal(data.ci.firstPassGreen, 25);
   assert.equal(data.reviewFixRounds, 31);
   assert.equal(data.approvedPrs, 50);
   assert.deepEqual(data.repeatBlockers.map(r => r.rounds), [3, 3, 2, 2]);
@@ -200,6 +202,8 @@ test('one head unifies formal and conversation findings and keeps distinct famil
   assert.equal(data.firstPassCiGreenPct, 0);
   assert.deepEqual(data.topChurnCauses.map(c => c.count), [2, 1, 1]);
   assert.deepEqual(data.premiseStops, []);
+  assert.ok(!data.proposedFixes[0].comparison[0].text.includes(formal.url));
+  assert.ok(data.proposedFixes.find(card => card.title.startsWith('Schema')).comparison[0].text.includes(formal.url));
   assert.deepEqual(data.repeatBlockers[0].urls.sort(), [formal.url, ...comments.map(c => c.url)].sort());
 });
 
@@ -221,8 +225,20 @@ test('first attempts exclude unavailable histories, reruns stay red even without
     pull(6, middle, 10, { statusCheckRollup: [{ state: 'SUCCESS' }] }),
   ]);
   assert.equal(data.firstPassCiGreenPct, 100 / 3);
-  assert.deepEqual(data.ci, { firstAttemptGreen: 1, observed: 3, missingHistory: 3, finalGreen: 5, finalObserved: 5 });
+  assert.deepEqual(data.ci, { firstAttemptGreen: 1, firstPassGreen: 1, observed: 3, missingHistory: 3, finalGreen: 5, finalObserved: 5 });
   assert.match(readFileSync(join(root, 'attempts', markdownName), 'utf8'), /missing history.*3/i);
+});
+
+test('a single recovery after repeated retries is one proof and unrelated jobs cannot fill a history gap', () => {
+  const log = 'FAIL spec/grid.test.ts > saves rows\nTimeoutError';
+  const data = sample('retry-chain', [
+    rerun(1, log, { jobs: [job(1, 1, 'failure', log), job(1, 2, 'failure', log), job(1, 3, 'success')],
+      statusCheckRollup: [{ ...green, detailsUrl: jobUrl(1, 3, 13) }] }),
+    rerun(2, log, { jobs: [{ ...job(2, 1, 'success'), name: 'other' }, job(2, 2, 'success')] }),
+  ]);
+  assert.deepEqual(data.topFlakes, []);
+  assert.equal(data.ci.missingHistory, 1);
+  assert.equal(data.firstPassCiGreenPct, 0);
 });
 
 test('only independent proofs for the same test and reason qualify, with ledger and log duplicates', () => {
@@ -246,8 +262,16 @@ test('only independent proofs for the same test and reason qualify, with ledger 
   assert.equal(found.count, 2);
   assert.deepEqual(found.executions.map(e => e.jobId), [11, 21]);
   assert.ok(found.executions.every(e => e.headSha === sha('a') && e.attempt === 1));
+  assert.deepEqual(sample('logs-only', [rows[0], rerun(2, log.replace('./', ''))]).topFlakes, data.topFlakes);
   put(ledger, { version: 1, reEnqueues: [], flakes: [event, { ...event, runId: 2, jobId: 21 }] });
   assert.equal(sample('perturbed', [], args).topFlakes[0].count, 2);
+});
+
+test('three path-based blockers stop that fix and ignore the notes section', () => {
+  const comments = [...'abc'].map(h => verdict(h, 'CHANGES', '1. src/grid.ts:11 stale rows → fix\nNotes:\n- lint'));
+  const data = sample('cap', [pull(1, now, 60, { comments })]);
+  assert.deepEqual(data.premiseStops.map(s => s.family), ['src/grid.ts']);
+  assert.deepEqual(data.proposedFixes, []);
 });
 
 test('a named milestone closes once and ranks at most five demonstrated fixes without handoff padding', () => {
@@ -257,8 +281,9 @@ test('a named milestone closes once and ranks at most five demonstrated fixes wi
   rows.push(pull(7, now, 10, { milestone: { ...milestone, closedAt: now }, comments: [verdict('b', 'CHANGES', 'lint', 7)] }),
     pull(8, now, 10, { milestone: { ...milestone, number: 8, state: 'OPEN' } }),
     pull(9, now, 10, { milestone: { ...milestone, number: 9, closedAt: beforeWindow } }));
-  const data = sample('milestone', rows, ['--handoffs-dir', handoffs]);
+  const data = sample('milestone', rows.slice().reverse(), ['--handoffs-dir', handoffs]);
   assert.deepEqual(data.milestoneCloses.map(m => m.title), [milestone.title]);
+  assert.equal(data.milestoneCloses[0].closedAt, middle);
   assert.equal(data.proposedFixes.length, 5);
   assert.equal(data.proposedFixes[0].title, 'Complexity and lint');
   assert.ok(data.proposedFixes[0].comparison[0].text.includes(rows[6].comments[0].url));
