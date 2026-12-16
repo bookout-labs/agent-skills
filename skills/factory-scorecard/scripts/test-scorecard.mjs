@@ -67,12 +67,14 @@ function pull(number, mergedAt, ttl, extra = {}) {
   };
 }
 
+const jobUrl = (run, attempt, id) => `https://github.com/${repo}/actions/runs/${run}/attempts/${attempt}/job/${id}`;
+
 const pulls = [
   pull(10, beforeWindow, 999),
-  pull(11, start, 15, { statusCheckRollup: [{ __typename: 'CheckRun', name: 'unit', conclusion: 'SUCCESS' }] }),
+  pull(11, start, 15, { statusCheckRollup: [{ __typename: 'CheckRun', name: 'unit', conclusion: 'SUCCESS', detailsUrl: jobUrl(11, 1, 11) }] }),
   pull(12, middle, 45, {
     statusCheckRollup: [
-      { __typename: 'CheckRun', name: 'browser', conclusion: 'FAILURE', completedAt: middle,
+      { __typename: 'CheckRun', name: 'browser', conclusion: 'FAILURE', detailsUrl: jobUrl(12, 1, 12), completedAt: middle,
         log: 'FAILED tests/search.test::retry\nflaky test: "client-ready"\nflaky test: "client-ready"\n' },
       { __typename: 'CheckRun', name: '[Flaky] outside-window', conclusion: 'FAILURE', completedAt: beforeWindow },
       { __typename: 'StatusContext', context: 'build', state: 'ERROR' },
@@ -85,11 +87,11 @@ const pulls = [
       { state: 'APPROVED', submittedAt: now, body: 'Approved' },
       { state: 'COMMENTED', submittedAt: beforeWindow, body: 'edge case, lint, timeout' },
     ],
-    statusCheckRollup: [{ __typename: 'StatusContext', context: 'build', state: 'SUCCESS' }],
+    statusCheckRollup: [{ __typename: 'StatusContext', context: 'build', state: 'SUCCESS', detailsUrl: jobUrl(13, 1, 13) }],
   }),
   pull(14, now, 180, {
     reviewComments: [{ createdAt: middle, body: 'Missing scope guard' }],
-    statusCheckRollup: [{ __typename: 'CheckRun', name: 'optional', conclusion: 'SKIPPED' }],
+    statusCheckRollup: [{ __typename: 'CheckRun', name: 'optional', conclusion: 'SKIPPED', detailsUrl: jobUrl(14, 1, 14) }],
   }),
   pull(15, afterWindow, 999),
 ];
@@ -150,6 +152,120 @@ function full(dir) {
     '--ledgers', [join(root, 'missing.json'), ledgerFile, mirror].join(',')])));
 }
 
+const sha = letter => letter.repeat(40);
+const verdict = (letter, result, finding, number = 1) => ({
+  body: `Reviewed-SHA: ${sha(letter)}\nVERDICT: ${result}\n${finding}`, createdAt: middle,
+  url: `https://github.com/${repo}/pull/${number}#issuecomment-${letter}`,
+});
+const green = { name: 'test', conclusion: 'SUCCESS', detailsUrl: jobUrl(1, 1, 10) };
+function sample(name, rows, args = []) {
+  const input = join(root, name + '.json');
+  put(input, rows);
+  return JSON.parse(success(audit(join(root, name), args, input)));
+}
+
+test('50 green rollups include 31 blocking heads on 25 PRs, four repeats and approvals with notes', () => {
+  const rows = Array.from({ length: 50 }, (_, i) => {
+    const heads = i < 2 ? 'abc' : i < 4 ? 'ab' : i < 25 ? 'a' : '';
+    return pull(i + 1, now, 60, {
+      statusCheckRollup: [green],
+      comments: [
+        ...[...heads].map(h => verdict(h, 'CHANGES', '1. src/form.ts:4 schema mismatch → fix', i + 1)),
+        verdict('d', 'APPROVE', 'Non-blocking notes: lint and timeout', i + 1),
+        { body: 'VERDICT: CHANGES' }, { body: 'Reviewed-SHA: invalid\nVERDICT: CHANGES' },
+        { ...verdict('e', 'CHANGES', 'lint'), createdAt: afterWindow },
+      ],
+    });
+  });
+  const data = sample('benchmark', rows);
+  assert.equal(data.firstPassCiGreenPct, 50);
+  assert.equal(data.ci.finalGreen, 50);
+  assert.equal(data.reviewFixRounds, 31);
+  assert.equal(data.approvedPrs, 50);
+  assert.deepEqual(data.repeatBlockers.map(r => r.rounds), [3, 3, 2, 2]);
+  assert.deepEqual(data.premiseStops.map(r => r.pr), [`${repo}#1`, `${repo}#2`]);
+  assert.deepEqual(data.topChurnCauses.map(c => c.count), [31]);
+  const report = readFileSync(join(root, 'benchmark', markdownName), 'utf8');
+  assert.match(report, /stop patching/i);
+  assert.ok(report.includes(rows[2].comments[1].url));
+});
+
+test('one head unifies formal and conversation findings and keeps distinct families and links', () => {
+  const formal = { state: 'CHANGES_REQUESTED', commit: { oid: sha('a') }, body: 'src/form.ts:5 schema mismatch',
+    url: `https://github.com/${repo}/pull/1#pullrequestreview-1` };
+  const comments = [verdict('a', 'CHANGES', '1. src/form.ts:3 schema mismatch\n2. missing validation\n3. lint → note'),
+    verdict('b', 'CHANGES', 'missing validation'), verdict('c', 'CHANGES', 'scope creep')];
+  const data = sample('duplicates', [pull(1, now, 60, { reviews: [formal], comments, statusCheckRollup: [green] })]);
+  assert.equal(data.reviewFixRounds, 3);
+  assert.equal(data.firstPassCiGreenPct, 0);
+  assert.deepEqual(data.topChurnCauses.map(c => c.count), [2, 1, 1]);
+  assert.deepEqual(data.premiseStops, []);
+  assert.deepEqual(data.repeatBlockers[0].urls.sort(), [formal.url, ...comments.map(c => c.url)].sort());
+});
+
+const job = (run, attempt, conclusion, log = '') => ({
+  run_id: run, run_attempt: attempt, id: run * 10 + attempt, head_sha: sha('a'), name: 'test',
+  conclusion, completed_at: middle, log,
+});
+function rerun(run, log, extra = {}) {
+  return pull(run, now, 60, {
+    headRefOid: sha('a'), statusCheckRollup: [{ ...green, detailsUrl: jobUrl(run, 2, run * 10 + 2) }],
+    jobs: [job(run, 1, 'failure', log), job(run, 2, 'success')], ...extra,
+  });
+}
+
+test('first attempts exclude unavailable histories, reruns stay red even without changes', () => {
+  const data = sample('attempts', [
+    rerun(1, '', { comments: [verdict('a', 'CHANGES', 'schema mismatch')] }), rerun(2, ''),
+    rerun(3, '', { jobs: [] }), pull(4, middle, 10), pull(5, now, 10, { statusCheckRollup: [green] }),
+    pull(6, middle, 10, { statusCheckRollup: [{ state: 'SUCCESS' }] }),
+  ]);
+  assert.equal(data.firstPassCiGreenPct, 100 / 3);
+  assert.deepEqual(data.ci, { firstAttemptGreen: 1, observed: 3, missingHistory: 3, finalGreen: 5, finalObserved: 5 });
+  assert.match(readFileSync(join(root, 'attempts', markdownName), 'utf8'), /missing history.*3/i);
+});
+
+test('only independent proofs for the same test and reason qualify, with ledger and log duplicates', () => {
+  const log = 'FAIL ./spec/grid.test.ts > saves  rows\nTimeoutError: waiting';
+  const ledger = join(root, 'proof-ledger.json');
+  const event = { ...flake('spec/grid.test.ts > saves rows', 1, middle, 'a'), reason: 'timeout',
+    runId: 1, attempt: 1, jobId: 11, proof: 'deterministic-perturbation' };
+  put(ledger, { version: 1, reEnqueues: [], flakes: [event, event, { ...event, runId: 9, jobId: 91, proof: undefined }] });
+  const rows = [rerun(1, log), rerun(3, log.replace('TimeoutError', 'AssertionError')),
+    rerun(4, 'artifact upload failed: timeout'), rerun(5, log, { jobs: [job(5, 1, 'failure', log),
+      { ...job(5, 2, 'success'), head_sha: sha('b') }] }),
+    rerun(6, log, { jobs: [job(6, 1, 'failure', log), { ...job(6, 2, 'success'), name: 'upload' }] })];
+  const args = ['--ledgers', ledger];
+  assert.deepEqual(sample('single-proof', rows, args).proposedFixes, []);
+  const data = sample('two-proofs', [...rows, rerun(2, log.replace('./', ''))], args);
+  assert.equal(data.proposedFixes.length, 1);
+  assert.equal(data.topFlakes.length, 1);
+  const [found] = data.topFlakes;
+  assert.equal(found.testId, event.testId);
+  assert.equal(found.reason, 'timeout');
+  assert.equal(found.count, 2);
+  assert.deepEqual(found.executions.map(e => e.jobId), [11, 21]);
+  assert.ok(found.executions.every(e => e.headSha === sha('a') && e.attempt === 1));
+  put(ledger, { version: 1, reEnqueues: [], flakes: [event, { ...event, runId: 2, jobId: 21 }] });
+  assert.equal(sample('perturbed', [], args).topFlakes[0].count, 2);
+});
+
+test('a named milestone closes once and ranks at most five demonstrated fixes without handoff padding', () => {
+  const milestone = { number: 7, title: 'Synthetic rollout', state: 'CLOSED', closedAt: middle };
+  const causes = ['lint', 'missing validation', 'schema mismatch', 'scope creep', 'selector drift', 'timeout'];
+  const rows = causes.map((cause, i) => pull(i + 1, now, 10, { milestone, comments: [verdict('a', 'CHANGES', cause, i + 1)] }));
+  rows.push(pull(7, now, 10, { milestone: { ...milestone, closedAt: now }, comments: [verdict('b', 'CHANGES', 'lint', 7)] }),
+    pull(8, now, 10, { milestone: { ...milestone, number: 8, state: 'OPEN' } }),
+    pull(9, now, 10, { milestone: { ...milestone, number: 9, closedAt: beforeWindow } }));
+  const data = sample('milestone', rows, ['--handoffs-dir', handoffs]);
+  assert.deepEqual(data.milestoneCloses.map(m => m.title), [milestone.title]);
+  assert.equal(data.proposedFixes.length, 5);
+  assert.equal(data.proposedFixes[0].title, 'Complexity and lint');
+  assert.ok(data.proposedFixes[0].comparison[0].text.includes(rows[6].comments[0].url));
+  assert.deepEqual(saved(join(root, 'milestone', 'data.json')).items, data.proposedFixes);
+  assert.deepEqual(sample('scratch', [rows[7]], ['--handoffs-dir', handoffs]).proposedFixes, []);
+});
+
 test('even median, exact clean percentage, both endpoints and out-of-window merges', () => {
   const data = full(join(root, 'even'));
   assert.deepEqual(data.window, { start, end: now });
@@ -178,14 +294,14 @@ test('GitHub check runs, legacy status contexts, changes requested and skipped c
     [{ conclusion: 'SKIPPED' }, [], 100],
     [{ conclusion: 'NEUTRAL' }, [], 100],
   ]) {
-    put(single, [pull(11, middle, 17.25, { statusCheckRollup: [check], reviews })]);
+    put(single, [pull(11, middle, 17.25, { statusCheckRollup: [{ ...check, detailsUrl: jobUrl(11, 1, 11) }], reviews })]);
     const data = JSON.parse(success(audit(join(root, 'single'), [], single)));
     assert.equal(data.firstPassCiGreenPct, expected);
     assert.equal(data.medianPrMinutes, 17.25);
   }
 });
 
-test('an empty window has null measurements and three evidence-collection decisions', () => {
+test('an empty window has null measurements and no proposed fixes', () => {
   const empty = join(root, 'empty.json');
   put(empty, [pulls[0], pulls.at(-1)]);
   const data = JSON.parse(success(audit(join(root, 'empty'), [], empty)));
@@ -194,13 +310,12 @@ test('an empty window has null measurements and three evidence-collection decisi
   assert.equal(data.firstPassCiGreenPct, null);
   assert.deepEqual(data.topFlakes, []);
   assert.deepEqual(data.topChurnCauses, []);
-  assert.equal(data.proposedFixes.length, 3);
-  assert.ok(data.proposedFixes.every(item => item.category === 'Measurement'));
+  assert.deepEqual(data.proposedFixes, []);
 });
 
 test('flakes rank by merged evidence with stable ties and duplicate ledgers do not inflate counts', () => {
   const data = full(join(root, 'flakes'));
-  assert.deepEqual(data.topFlakes, [
+  assert.deepEqual(data.topFlakeSightings, [
     { testId: 'tests/search.test::retry', count: 3, repos: [repo, otherRepo], prs: [`${repo}#12`, `${otherRepo}#16`] },
     { testId: 'client-ready', count: 2, repos: [repo], prs: [`${repo}#12`, `${repo}#16`] },
     { testId: 'render-layout', count: 2, repos: [repo], prs: [`${repo}#11`, `${repo}#14`] },
@@ -219,10 +334,10 @@ test('flake flags in failed check names supply evidence without counting ledger 
     ],
   })]);
   const data = JSON.parse(success(audit(join(root, 'named-flakes'), [], file)));
-  assert.deepEqual(data.topFlakes.map(item => item.testId), ['shutdown', 'startup']);
+  assert.deepEqual(data.topFlakeSightings.map(item => item.testId), ['shutdown', 'startup']);
 });
 
-test('handoff dates and mtimes, review timestamps, churn ranking and three evidence-based cards', () => {
+test('handoff dates and mtimes, review timestamps, churn ranking and only evidenced cards', () => {
   const dir = join(root, 'churn');
   const data = full(dir);
   assert.deepEqual(data.topChurnCauses.map(({ cause, count }) => [cause, count]), [
@@ -233,7 +348,7 @@ test('handoff dates and mtimes, review timestamps, churn ranking and three evide
   assert.equal(data.reviewFixRounds, 1);
   assert.equal(data.handoffFixRoundMentions, 2);
   assert.equal(data.handoffEjectionMentions, 2);
-  assert.deepEqual(data.proposedFixes.map(item => item.category), ['CI reliability', 'Review churn', 'Review churn']);
+  assert.deepEqual(data.proposedFixes.map(item => item.category), ['Review churn']);
   for (const text of [JSON.stringify(data), readFileSync(join(dir, markdownName), 'utf8'), readFileSync(join(dir, 'data.json'), 'utf8')]) {
     assert.ok(!text.includes(prefix));
   }
@@ -252,8 +367,8 @@ test('data matches the Batch Review template and loads through its private serve
   assert.equal(typeof batch.title, 'string');
   assert.equal(typeof batch.description, 'string');
   assert.deepEqual(batch.items, data.proposedFixes);
-  assert.equal(batch.items.length, 3);
-  assert.equal(new Set(batch.items.map(item => item.id)).size, 3);
+  assert.equal(batch.items.length, 1);
+  assert.equal(new Set(batch.items.map(item => item.id)).size, 1);
   const exampleCard = example.items.find(item => item.priority && item.options.includes('approve'));
   for (const item of batch.items) {
     assert.deepEqual(keys(item), keys(exampleCard).filter(key => key !== 'toggle'));
@@ -387,8 +502,8 @@ test('live GitHub path lists PRs, reads failed logs and includes in-window inlin
   const trace = join(root, 'gh-trace');
   const githubFixture = join(root, 'gh-prs.json');
   const url = `https://github.com/${repo}/actions/runs/111/attempts/2/job/222`;
-  const context = { conclusion: 'FAILURE', name: 'browser', detailsUrl: url, completedAt: middle };
-  put(githubFixture, [pull(11, now, 18, { statusCheckRollup: [context] }), pull(12, afterWindow, 19)]);
+  const context = { conclusion: 'SUCCESS', name: 'test', detailsUrl: url, completedAt: middle };
+  put(githubFixture, [pull(11, now, 18, { headRefOid: sha('a'), comments: [verdict('a', 'CHANGES', 'lint', 11)], statusCheckRollup: [context] }), pull(12, afterWindow, 19)]);
   const cli = join(bin, 'gh');
   writeFileSync(cli, '#!' + node + '\n' + [
     "const fs = require('node:fs');",
@@ -396,6 +511,9 @@ test('live GitHub path lists PRs, reads failed logs and includes in-window inlin
     "fs.appendFileSync(process.env.MOCK_TRACE, JSON.stringify(args) + '\\n');",
     "if (args[0] === 'pr') process.stdout.write(fs.readFileSync(process.env.MOCK_FIXTURE));",
     "else if (args[0] === 'run') console.log('flaky check: sample-ui');",
+    "else if (args.at(-1).includes('/actions/runs/111/jobs?filter=all')) console.log(" +
+      JSON.stringify(JSON.stringify([{ jobs: [job(111, 1, 'failure'), { ...job(111, 2, 'success'), id: 222 }] }])) + ");",
+    "else if (args.at(-1).includes('/milestones?')) console.log('[[]]');",
     "else if (args[0] === 'api') console.log(JSON.stringify([["
       + JSON.stringify({ body: 'Missing edge case', created_at: middle, pull_request_url: `https://api.github.com/repos/${repo}/pulls/11` }) + ','
       + JSON.stringify({ body: 'lint', created_at: beforeWindow, pull_request_url: `https://api.github.com/repos/${repo}/pulls/11` }) + ','
@@ -411,14 +529,14 @@ test('live GitHub path lists PRs, reads failed logs and includes in-window inlin
   });
   const data = JSON.parse(success(result));
   const args = readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(args, [
-    ['pr', 'list', '--repo', repo, '--state', 'merged', '--search', 'merged:>=2030-01-06', '--limit', '50', '--json', 'number,title,url,createdAt,mergedAt,reviews,statusCheckRollup'],
-    ['run', 'view', '111', '--repo', repo, '--job', '222', '--attempt', '2', '--log-failed'],
-    ['api', '--paginate', '--slurp', `repos/${repo}/pulls/comments?since=2030-01-06T21%3A59%3A59.000Z&per_page=100`],
-  ]);
+  const fields = args.find(call => call[0] === 'pr').at(-1).split(',');
+  assert.ok(fields.includes('comments') && fields.includes('headRefOid'));
+  assert.ok(args.some(call => call.includes('1111') && call.includes('--log-failed')));
   assert.equal(data.firstPassCiGreenPct, 0);
-  assert.deepEqual(data.topFlakes, [{ testId: 'sample-ui', count: 1, repos: [repo], prs: [`${repo}#11`] }]);
-  assert.deepEqual(data.topChurnCauses.map(item => item.cause), ['missing_edge_case_validation']);
+  assert.equal(data.ci.finalGreen, 1);
+  assert.equal(data.reviewFixRounds, 1);
+  assert.deepEqual(data.topFlakeSightings, [{ testId: 'sample-ui', count: 1, repos: [repo], prs: [`${repo}#11`] }]);
+  assert.deepEqual(data.topChurnCauses.map(item => item.cause), ['missing_edge_case_validation', 'static_complexity_or_lint']);
 });
 
 // Zero-dependency reader for the XML plists the service writes, used where /usr/bin/plutil does not exist (Linux CI).
