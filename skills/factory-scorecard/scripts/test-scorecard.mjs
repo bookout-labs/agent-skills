@@ -219,13 +219,13 @@ function rerun(run, log, extra = {}) {
 }
 
 test('CodeQL summary adds no attempt when its analysis is observed and cannot stand in for it', () => {
-  const summary = { name: 'CodeQL', conclusion: 'SUCCESS', detailsUrl: `https://github.com/${repo}/runs/99?check_suite_focus=true` };
+  const summary = { name: 'CodeQL', conclusion: 'SUCCESS', detailsUrl: `https://github.com/${repo.toUpperCase()}/runs/99?check_suite_focus=true` };
   const analysis = { ...green, name: 'Analyze (javascript-typescript)', workflowName: 'CodeQL' };
   const row = (number, check, jobs) => pull(number, now, 60, {
     headRefOid: sha('a'), statusCheckRollup: [summary, check], jobs,
   });
   const data = sample('codeql', [
-    row(1, analysis), row(2, green),
+    row(1, { ...analysis, workflowName: '' }), row(2, green),
     row(3, { ...analysis, detailsUrl: jobUrl(3, 2, 32) }, [
       { ...job(3, 1, 'failure'), name: analysis.name }, { ...job(3, 2, 'success'), name: analysis.name },
     ]),
@@ -253,14 +253,15 @@ test('a timeout belongs only to its named test in each recovered job', () => {
 
 test('distinct defects in one file rank separately across three heads', () => {
   const comments = ['stale rendering', 'incorrect sorting', 'dropped selection'].map((issue, i) =>
-    verdict('abc'[i], 'CHANGES', `1. src/grid.ts:${11 + i} ${issue} → fix`));
+    verdict('abc'[i], 'CHANGES', `1. \`src/grid.ts:${11 + i}\` / ${issue} / every run / misleading text → fix`));
   const data = sample('distinct', [pull(1, now, 60, { comments })]);
   assert.deepEqual(data.premiseStops, []);
   assert.equal(new Set(data.proposedFixes.map(f => f.id)).size, 3);
 });
 
 test('verification prose cannot add blocking families', () => {
-  const comments = [verdict('a', 'CHANGES', '1. src/grid.ts:11 missing validation → fix\n\nVerification: lint and timeout tests passed.')];
+  const comments = [verdict('a', 'CHANGES',
+    'Lint passed.\nFindings\n1. src/grid.ts:11 missing validation → fix\n\nVerification: lint and timeout tests passed.')];
   const data = sample('verification', [pull(1, now, 60, { comments })]);
   assert.deepEqual(data.proposedFixes.map(f => f.title), ['Missing edge-case validation']);
 });
@@ -623,7 +624,7 @@ test('live GitHub path lists PRs, reads failed logs and includes in-window inlin
   assert.deepEqual(data.ci, { firstAttemptGreen: 0, firstPassGreen: 0, observed: 2, missingHistory: 1, finalGreen: 3, finalObserved: 3 });
   assert.equal(data.gaps.ciJobsUnavailable, 1);
   assert.equal(data.reviewFixRounds, 1);
-  assert.deepEqual(data.topFlakeSightings, [{ testId: 'sample-ui', count: 1, repos: [repo], prs: [`${repo}#11`] }]);
+  assert.deepEqual(data.topFlakeSightings, [{ testId: 'sample-ui', count: 2, repos: [repo], prs: [`${repo}#11`, `${repo}#13`] }]);
   assert.deepEqual(data.topChurnCauses.map(item => item.cause), ['missing_edge_case_validation', 'static_complexity_or_lint']);
 });
 

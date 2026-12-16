@@ -14,7 +14,7 @@ import { logFailures } from '../../merge-queue-guard/scripts/ci-failures.ts';
 
 const DAY = 86_400_000;
 const PR_LIMIT = 50;
-const PR_FIELDS = 'number,title,url,createdAt,mergedAt,headRefOid,comments,reviews,statusCheckRollup';
+const PR_FIELDS = 'number,title,url,createdAt,mergedAt,headRefOid,headRefName,comments,reviews,statusCheckRollup';
 const REPO = /^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i;
 const FAILED = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STALE', 'STARTUP_FAILURE']);
 const CHURN = {
@@ -287,44 +287,72 @@ function greenChecks(checks) {
   return results.length && results.every(result => ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(result)) ? true : null;
 }
 
+function pullRuns(pr, offline, gaps) {
+  if (offline) return new Map((pr.jobs ?? []).map(j => [String(j.run_id), { head: j.head_sha }]));
+  try {
+    const branch = encodeURIComponent(pr.headRefName);
+    const range = encodeURIComponent(pr.createdAt + '..' + pr.mergedAt);
+    const history = pages(pr.repo, `actions/runs?branch=${branch}&created=${range}&per_page=100`);
+    const runs = history.flatMap(page => page.workflow_runs);
+    if (!runs.length || runs.length < history[0].total_count) return null;
+    return new Map(runs.filter(run => run.pull_requests?.length
+      ? run.pull_requests.some(pull => pull.number === pr.number)
+      : run.event === 'pull_request' || run.event === 'push' || run.head_sha === pr.headRefOid)
+      .map(run => [String(run.id), { head: run.head_sha }]));
+  } catch {
+    gaps.ciJobsUnavailable++;
+    return null;
+  }
+}
+
 function checkHistory(pr, offline, runs, gaps, window) {
   const first = [];
   const failed = [];
   const checks = pr.statusCheckRollup ?? [];
-  const seen = new Set();
+  const pending = pullRuns(pr, offline, gaps) ?? new Map();
+  let complete = offline || pending.size > 0;
+  const hasAnalysis = checks.some(c => actionJob(c, pr.repo) &&
+    /^CodeQL\b|^Analyze(?: \(|$)/i.test(c.workflowName || c.name));
   for (const check of checks) {
     const job = actionJob(check, pr.repo);
     if (!job || job.attempt === '1') {
+      if (hasAnalysis && check.name === 'CodeQL' && check.conclusion === 'SUCCESS' &&
+          check.detailsUrl?.toLowerCase().startsWith(`https://github.com/${pr.repo}/runs/`)) continue;
       first.push(job ? check : {});
       if (FAILED.has(check.conclusion ?? check.state)) failed.push({ check, job });
+      if (job && !pending.get(job.run)?.expected) pending.delete(job.run);
       continue;
     }
-    const key = `${pr.repo}/${job.run}`;
+    const expected = pending.get(job.run)?.expected ?? [];
+    expected.push(check.name);
+    pending.set(job.run, { head: pr.headRefOid, expected });
+  }
+  for (const [run, { head, expected = [] }] of pending) {
+    const key = `${pr.repo}/${run}`;
     if (!offline && !runs.has(key)) {
       try {
-        runs.set(key, pages(pr.repo, `actions/runs/${job.run}/jobs?filter=all&per_page=100`).flatMap(page => page.jobs));
+        runs.set(key, pages(pr.repo, `actions/runs/${run}/jobs?filter=all&per_page=100`).flatMap(page => page.jobs));
       } catch {
         gaps.ciJobsUnavailable++;
         runs.set(key, []);
       }
     }
     const jobs = (offline ? pr.jobs ?? [] : runs.get(key)).filter(j =>
-      String(j.run_id) === job.run && j.head_sha && j.head_sha === pr.headRefOid &&
+      String(j.run_id) === run && j.head_sha && j.head_sha === head &&
       (!j.completed_at || time(j.completed_at) <= window.now));
     const initial = jobs.filter(j => j.run_attempt === 1);
-    if (!initial.some(j => j.name === check.name)) first.push({});
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const names = new Set(initial.map(j => j.name));
+    if (!initial.length || expected.some(name => !names.has(name)) || jobs.some(j => !names.has(j.name))) complete = false;
     first.push(...initial);
     jobs.sort((a, b) => a.run_attempt - b.run_attempt);
     for (const j of jobs) {
       if (j.conclusion !== 'failure') continue;
       const next = jobs.find(later => later.run_attempt > j.run_attempt && later.name === j.name);
       const pass = next?.conclusion === 'success';
-      failed.push({ check: { ...j, completedAt: j.completed_at }, job: { run: job.run, attempt: j.run_attempt, job: j.id }, pass });
+      failed.push({ check: { ...j, completedAt: j.completed_at }, job: { run, attempt: j.run_attempt, job: j.id }, pass });
     }
   }
-  return { first: greenChecks(first), final: greenChecks(checks), failed };
+  return { first: complete ? greenChecks(first) : null, final: greenChecks(checks), failed };
 }
 
 function provenFlakes(proofs) {
@@ -386,7 +414,9 @@ function ciEvidence(prs, ledger, window, offline, gaps) {
       if (pass) {
         for (const { testId, file, detail } of logFailures(log)) {
           if (!file || !testId || file === testId) continue;
-          const reason = /timed? ?out/i.test(detail) ? 'timeout' : /assert(?:ion)?|expected/i.test(detail) ? 'assertion' : null;
+          const entry = detail.split(/\n\s*(?:(?:--- )?FAIL(?:ED)?\b|ERROR:|[✖×]|not ok \d+\b)/u, 1)[0];
+          const message = entry.replace(/^FAILED\s+\S+|^[^\n]*/, '');
+          const reason = /timed? ?out/i.test(message) ? 'timeout' : /assert(?:ion)?|expected/i.test(message) ? 'assertion' : null;
           proofs.push({ repo: pr.repo, testId, reason, headSha: check.head_sha, runId: check.run_id,
             attempt: check.run_attempt, jobId: check.id });
         }
@@ -493,13 +523,18 @@ function reviewHistory(pr, offline, window, gaps) {
 
 function blockingFamilies(body) {
   const families = new Set();
-  for (const line of (body ?? '').split(/\r?\n/)) {
-    if (/^\s*(?:#+\s*)?\**(?:non[- ]blocking )?notes?\b/i.test(line)) break;
+  const lines = (body ?? '').split(/\r?\n/);
+  const heading = lines.findIndex(line => /^\s*(?:#+\s*)?\**(?:blocking )?findings\b/i.test(line));
+  for (const line of lines.slice(Math.max(0, heading))) {
+    if (/^\s*(?:#+\s*)?\**(?:(?:non[- ]blocking )?notes?|verification)\b/i.test(line)) break;
     if (/^\s*(?:[-*]|\d+[.)])?\s*(?:non[- ]blocking|notes?\b)|(?:→|->)\s*note\b/i.test(line)) continue;
     const causes = Object.keys(CHURN).filter(cause => CHURN[cause][1].test(line));
     for (const cause of causes) families.add(cause);
-    const path = line.match(/[\w.-]+(?:\/[\w.-]+)*\.[a-z]+(?=:\d+)/i)?.[0];
-    if (path && !causes.length) families.add(path);
+    const location = line.match(/([\w.-]+(?:\/[\w.-]+)*\.[a-z]+):\d+(?::\d+)?/i);
+    if (!location || causes.length) continue;
+    const defect = line.replace(location[0], '').replace(/^\s*(?:[-*]|\d+[.)])?[\s`/:*-]*/, '')
+      .split(/→|->| \/ /, 1)[0].toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    if (defect) families.add(location[1] + '#' + defect);
   }
   return families;
 }
@@ -561,7 +596,7 @@ function reviewChurn(prs, handoffsDir, window, offline, gaps) {
       if (cause) cause.count += hits.length;
       const urls = hits.flat();
       if (hits.length >= 3) {
-        premiseStops.push({ pr: key, family, urls });
+        premiseStops.push({ pr: key, family: family.split('#')[0], urls });
         continue;
       }
       if (!findings.has(family)) findings.set(family, { family, count: 0, urls: [] });
@@ -611,7 +646,7 @@ function proposals(flakes, findings) {
     candidates.push({
       id: cause ? family.replaceAll('_', '-') : `path-${createHash('sha256').update(family).digest('hex').slice(0, 16)}`,
       category: 'Review churn', count,
-      title: cause?.[0] ?? `Review ${family}`,
+      title: cause?.[0] ?? `Review ${family.split('#')[0]}`,
       current: `${count} blocking ${count === 1 ? 'round' : 'rounds'}. ${urls.join(' ')}`,
       fix: cause?.[2] ?? 'Reproduce the reported defect and cover the failing path with a regression test.',
     });
